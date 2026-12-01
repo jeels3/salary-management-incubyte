@@ -1,6 +1,6 @@
 # ACME Salary Management System
 
-**Status:** Planning --- requirements baseline v1.2; no application implemented.
+**Status:** Backend and local database setup. Product feature development is pending.
 
 ## Overview
 
@@ -37,7 +37,19 @@ Use deterministic domain unit tests for salary and date rules, Node.js API and P
 
 ## Setup, tests and deployment
 
-Not available yet. No dependencies, commands, database migrations, test results, deployed URL or demo video exist. Document verified instructions as each capability is implemented.
+Start PostgreSQL from the repository root, then install and start the backend. Use Node.js 22.12 or newer and Docker Compose.
+
+```powershell
+docker compose up -d --wait db
+Set-Location backend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm ci
+npm run db:migrate
+npm run build
+npm run dev
+```
+
+The API listens on http://127.0.0.1:3000. Request `GET /health` to check the API process. PostgreSQL listens on `127.0.0.1:55432`. The initial Prisma migration creates `hr_users` and `sessions` for the upcoming FR-09 login slice. Use the example database credentials only for local development.
 
 ## Assessment deliverables
 
