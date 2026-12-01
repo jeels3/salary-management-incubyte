@@ -1,0 +1,23 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+
+# Logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db
+
+# Local assessment brief
+/Interview-Task.docx
