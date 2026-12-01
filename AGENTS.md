@@ -10,6 +10,10 @@ Planning only. Do not initialize application code, dependencies, migrations or i
 
 ## Engineering principles
 
+-   Use names that describe the domain concept and intent for variables, functions, methods, types, interfaces, and errors.
+-   Do not add comments to application code or tests. Express intent through clear naming, small functions, and focused tests. Document decisions in Markdown.
+-   Keep code readable and cohesive. Give each module a clear responsibility and apply SOLID principles where they improve clarity or testability.
+-   Use TypeScript generics when an operation already serves multiple concrete types and the generic preserves type safety. Keep single-use logic concrete.
 -   Prefer simple, readable TypeScript, explicit domain concepts and small cohesive modules.
 -   Use strict typing; avoid `any`, speculative abstractions and unnecessary dependencies.
 -   Keep financial calculations independent of HTTP, database and UI concerns.
