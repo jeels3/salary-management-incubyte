@@ -1,14 +1,18 @@
 import "dotenv/config";
 import { buildApp } from "./app.js";
-import { createDatabase } from "./db.js";
 import { createAuthenticationServices } from "./auth/authentication.js";
+import { createDatabase } from "./db.js";
+import { createEmployeeService } from "./employees/employees.js";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error("DATABASE_URL is required");
 }
 const database = createDatabase(connectionString);
-const app = buildApp({ authentication: createAuthenticationServices(database) });
+const app = buildApp({
+  authentication: createAuthenticationServices(database),
+  employees: createEmployeeService(database),
+});
 app.addHook("onClose", async () => { await database.$disconnect(); });
 process.once("SIGINT", () => { void app.close(); });
 process.once("SIGTERM", () => { void app.close(); });

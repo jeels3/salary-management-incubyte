@@ -1,10 +1,15 @@
 import Fastify from "fastify";
-import { SessionError } from "./auth/services/session.service.js";
 import { registerAuthenticationRoutes } from "./auth/http/auth.routes.js";
 import type { AuthenticationServices } from "./auth/http/authentication.types.js";
-import { handleApplicationError } from "./auth/http/error-handler.js";
+import { SessionError } from "./auth/services/session.service.js";
+import type { EmployeeService } from "./employees/application/employee.service.js";
+import { registerEmployeeRoutes } from "./employees/presentation/employee.routes.js";
+import { handleApplicationError } from "./http/error-handler.js";
 
-export function buildApp(options: { authentication?: AuthenticationServices } = {}) {
+export function buildApp(options: {
+  authentication?: AuthenticationServices;
+  employees?: EmployeeService;
+} = {}) {
   const app = Fastify();
   app.decorateRequest("hrAccount", null);
   app.decorateRequest("sessionToken", null);
@@ -32,6 +37,9 @@ export function buildApp(options: { authentication?: AuthenticationServices } = 
   app.get("/health", { config: { public: true } }, async () => ({ status: "ok" }));
   if (options.authentication) {
     registerAuthenticationRoutes(app, options.authentication);
+  }
+  if (options.employees) {
+    registerEmployeeRoutes(app, options.employees);
   }
   return app;
 }

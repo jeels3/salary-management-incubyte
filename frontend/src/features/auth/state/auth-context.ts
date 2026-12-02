@@ -8,6 +8,7 @@ export interface AuthContextValue {
   sessionNotice: string;
   signIn(credentials: Credentials): Promise<void>;
   signOut(): Promise<void>;
+  expireSession(): void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

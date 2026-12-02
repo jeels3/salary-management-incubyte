@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const databaseUrl = process.env.E2E_DATABASE_URL;
 if (!databaseUrl) { throw new Error("E2E_DATABASE_URL is required; use a dedicated synthetic-data database"); }
+const reuseExistingServer = process.env.E2E_REUSE_SERVER === "1";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -20,8 +21,8 @@ export default defineConfig({
       cwd: fileURLToPath(new URL("../backend", import.meta.url)),
       url: "http://127.0.0.1:3000/health",
       env: { DATABASE_URL: databaseUrl },
-      reuseExistingServer: false,
+      reuseExistingServer,
     },
-    { command: "npm run dev", url: "http://127.0.0.1:5173", reuseExistingServer: false },
+    { command: "npm run dev", url: "http://127.0.0.1:5173", reuseExistingServer },
   ],
 });

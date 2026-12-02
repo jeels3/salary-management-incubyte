@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "ACME HR Authentication API", "version": "1.0.0" },
+  "info": { "title": "ACME Salary Management API", "version": "1.1.0" },
   "servers": [{ "url": "http://127.0.0.1:3000" }],
   "security": [{ "bearerSession": [] }],
   "paths": {
@@ -69,6 +69,148 @@
         }
       }
     },
+    "/employees": {
+      "get": {
+        "operationId": "listEmployees",
+        "summary": "Search, filter, sort and paginate employees",
+        "parameters": [
+          { "name": "search", "in": "query", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "country", "in": "query", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "department", "in": "query", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "employmentType", "in": "query", "schema": { "$ref": "#/components/schemas/EmploymentType" } },
+          { "name": "status", "in": "query", "schema": { "$ref": "#/components/schemas/EmployeeStatus" } },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["employeeCode", "fullName", "country", "department", "status", "createdAt"],
+              "default": "createdAt"
+            }
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["asc", "desc"], "default": "desc" }
+          },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated employee directory",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createEmployee",
+        "summary": "Create an active employee with an initial employment period",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateEmployeeRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Employee created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/EmployeeConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getEmployeeById",
+        "summary": "Retrieve an employee and their employment periods",
+        "responses": {
+          "200": {
+            "description": "Employee found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateEmployee",
+        "summary": "Update mutable employee profile fields",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateEmployeeRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Employee updated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/EmployeeConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{id}/deactivate": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "post": {
+        "operationId": "deactivateEmployee",
+        "summary": "End the active employment period, mark the employee inactive and invalidate future salary revisions",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeactivateEmployeeRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Employee deactivated with employment history preserved",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/EmployeeConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{id}/reactivate": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "post": {
+        "operationId": "reactivateEmployee",
+        "summary": "Reactivate an inactive employee with a new non-overlapping employment period",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReactivateEmployeeRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Employee reactivated with a new employment period",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/EmployeeConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/health": {
       "get": {
         "operationId": "getHealth",
@@ -129,6 +271,127 @@
           }
         } }
       },
+      "EmploymentType": {
+        "type": "string",
+        "enum": ["FULL_TIME", "PART_TIME", "CONTRACT"]
+      },
+      "EmployeeStatus": {
+        "type": "string",
+        "enum": ["ACTIVE", "INACTIVE"]
+      },
+      "EmploymentPeriod": {
+        "type": "object",
+        "required": ["id", "startDate", "endDate"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "startDate": { "type": "string", "format": "date" },
+          "endDate": { "type": ["string", "null"], "format": "date" }
+        }
+      },
+      "Employee": {
+        "type": "object",
+        "required": [
+          "id", "employeeCode", "email", "fullName", "country", "department",
+          "jobTitle", "employmentType", "status", "joiningDate", "lastWorkingDate",
+          "employmentPeriods", "createdAt", "updatedAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "employeeCode": { "type": "string", "maxLength": 32 },
+          "email": { "type": "string", "format": "email", "maxLength": 255 },
+          "fullName": { "type": "string", "maxLength": 150 },
+          "country": { "type": "string", "maxLength": 80 },
+          "department": { "type": "string", "maxLength": 100 },
+          "jobTitle": { "type": "string", "maxLength": 120 },
+          "employmentType": { "$ref": "#/components/schemas/EmploymentType" },
+          "status": { "$ref": "#/components/schemas/EmployeeStatus" },
+          "joiningDate": { "type": "string", "format": "date" },
+          "lastWorkingDate": { "type": ["string", "null"], "format": "date" },
+          "employmentPeriods": { "type": "array", "items": { "$ref": "#/components/schemas/EmploymentPeriod" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CreateEmployeeRequest": {
+        "type": "object",
+        "required": ["employeeCode", "email", "fullName", "country", "department", "jobTitle", "employmentType", "joiningDate"],
+        "additionalProperties": false,
+        "properties": {
+          "employeeCode": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Trimmed and uppercased" },
+          "email": { "type": "string", "format": "email", "maxLength": 255, "description": "Trimmed and lowercased" },
+          "fullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+          "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "department": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "jobTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "employmentType": { "$ref": "#/components/schemas/EmploymentType" },
+          "joiningDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      },
+      "UpdateEmployeeRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "employeeCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "email": { "type": "string", "format": "email", "maxLength": 255 },
+          "fullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+          "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "department": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "jobTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "employmentType": { "$ref": "#/components/schemas/EmploymentType" }
+        }
+      },
+      "DeactivateEmployeeRequest": {
+        "type": "object",
+        "required": ["lastWorkingDate"],
+        "additionalProperties": false,
+        "properties": {
+          "lastWorkingDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      },
+      "ReactivateEmployeeRequest": {
+        "type": "object",
+        "required": ["joiningDate"],
+        "additionalProperties": false,
+        "properties": {
+          "joiningDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      },
+      "PaginationMetadata": {
+        "type": "object",
+        "required": ["page", "pageSize", "total", "totalPages"],
+        "additionalProperties": false,
+        "properties": {
+          "page": { "type": "integer", "minimum": 1 },
+          "pageSize": { "type": "integer", "minimum": 1 },
+          "total": { "type": "integer", "minimum": 0 },
+          "totalPages": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "EmployeeResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/Employee" } }
+      },
+      "EmployeeListResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["items", "pagination"],
+            "additionalProperties": false,
+            "properties": {
+              "items": { "type": "array", "items": { "$ref": "#/components/schemas/Employee" } },
+              "pagination": { "$ref": "#/components/schemas/PaginationMetadata" }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object", "required": ["error"], "additionalProperties": false,
         "properties": { "error": {
@@ -138,9 +401,11 @@
       }
     },
     "responses": {
-      "BadRequest": { "description": "Invalid request or registration password policy violation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "BadRequest": { "description": "Invalid request, validation failure or invalid date rule", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "Unauthorized": { "description": "Invalid credentials or a missing, invalid, expired or revoked session", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "NotFound": { "description": "Requested resource or route was not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "Conflict": { "description": "Email already registered (EMAIL_ALREADY_REGISTERED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "EmployeeConflict": { "description": "Duplicate employee code/email or invalid employee lifecycle state transition", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
     }
   }

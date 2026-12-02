@@ -54,5 +54,14 @@ export function AuthProvider({ api, children }: { api: AuthApi; children: ReactN
     setSessionNotice("");
   }
 
-  return <AuthContext.Provider value={{ api, session, sessionNotice, signIn, signOut }}>{children}</AuthContext.Provider>;
+  function expireSession() {
+    setSessionNotice("Your session has expired. Please sign in again.");
+    setSession(null);
+  }
+
+  return (
+    <AuthContext.Provider value={{ api, session, sessionNotice, signIn, signOut, expireSession }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

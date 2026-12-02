@@ -8,6 +8,43 @@ datasource db {
   provider = "postgresql"
 }
 
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ComponentCategory {
+  EARNING
+  DEDUCTION
+  EMPLOYER_CONTRIBUTION
+}
+
+enum CalculationType {
+  FIXED
+  PERCENTAGE
+}
+
+enum PercentageBasis {
+  BASIC
+  GROSS
+}
+
+enum SalaryStructureStatus {
+  ACTIVE
+  INVALIDATED
+}
+
+enum PayrollStatus {
+  DRAFT
+  FINALIZED
+}
+
 model HrUser {
   id           String    @id @default(uuid()) @db.Uuid
   email        String    @unique
@@ -28,4 +65,241 @@ model Session {
   @@index([userId])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+model Currency {
+  code             String   @id @db.VarChar(3)
+  name             String   @db.VarChar(80)
+  decimalPrecision Int      @default(2) @map("decimal_precision") @db.SmallInt
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  fxRates          FxRate[]
+  salaryComponents SalaryComponent[]
+  salaryTemplates  SalaryTemplate[]
+  salaryStructures SalaryStructure[]
+  payrollRecords   PayrollRecord[]
+
+  @@map("currencies")
+}
+
+model FxRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  currencyCode  String   @map("currency_code") @db.VarChar(3)
+  ratePerUsd    Decimal  @map("rate_per_usd") @db.Decimal(18, 6)
+  effectiveDate DateTime @map("effective_date") @db.Date
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  currency       Currency        @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  payrollRecords PayrollRecord[]
+
+  @@unique([currencyCode, effectiveDate])
+  @@index([currencyCode, effectiveDate(sort: Desc)])
+  @@map("fx_rates")
+}
+
+model Employee {
+  id             String         @id @default(uuid()) @db.Uuid
+  employeeCode   String         @unique @map("employee_code") @db.VarChar(32)
+  email          String         @unique @db.VarChar(255)
+  fullName       String         @map("full_name") @db.VarChar(150)
+  country        String         @db.VarChar(80)
+  department     String         @db.VarChar(100)
+  jobTitle       String         @map("job_title") @db.VarChar(120)
+  employmentType EmploymentType @map("employment_type")
+  status         EmployeeStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employmentPeriods EmploymentPeriod[]
+  salaryStructures  SalaryStructure[]
+  payrollRecords    PayrollRecord[]
+
+  @@index([status, country, department, employmentType])
+  @@index([fullName])
+  @@map("employees")
+}
+
+model EmploymentPeriod {
+  id         String    @id @default(uuid()) @db.Uuid
+  employeeId String    @map("employee_id") @db.Uuid
+  startDate  DateTime  @map("start_date") @db.Date
+  endDate    DateTime? @map("end_date") @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee         Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  salaryStructures SalaryStructure[]
+  payrollRecords   PayrollRecord[]
+
+  @@index([employeeId, startDate(sort: Desc)])
+  @@map("employment_periods")
+}
+
+model SalaryComponent {
+  id                  String            @id @default(uuid()) @db.Uuid
+  code                String            @unique @db.VarChar(64)
+  name                String            @db.VarChar(120)
+  description         String?
+  category            ComponentCategory
+  calculationType     CalculationType   @map("calculation_type")
+  percentageBasis     PercentageBasis?  @map("percentage_basis")
+  defaultValue        Decimal           @map("default_value") @db.Decimal(18, 4)
+  defaultCurrencyCode String?           @map("default_currency_code") @db.VarChar(3)
+  isProratable        Boolean           @default(true) @map("is_proratable")
+  isActive            Boolean           @default(true) @map("is_active")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  defaultCurrency     Currency?                  @relation(fields: [defaultCurrencyCode], references: [code], onDelete: Restrict)
+  templateComponents  SalaryTemplateComponent[]
+  structureComponents SalaryStructureComponent[]
+
+  @@index([isActive, category])
+  @@map("salary_components")
+}
+
+model SalaryTemplate {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @unique @db.VarChar(120)
+  description  String?
+  currencyCode String   @map("currency_code") @db.VarChar(3)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  currency         Currency                  @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  components       SalaryTemplateComponent[]
+  salaryStructures SalaryStructure[]
+
+  @@index([isActive, currencyCode])
+  @@map("salary_templates")
+}
+
+model SalaryTemplateComponent {
+  id          String  @id @default(uuid()) @db.Uuid
+  templateId  String  @map("template_id") @db.Uuid
+  componentId String  @map("component_id") @db.Uuid
+  value       Decimal @db.Decimal(18, 4)
+  sortOrder   Int     @default(0) @map("sort_order")
+
+  template  SalaryTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  component SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@unique([templateId, componentId])
+  @@map("salary_template_components")
+}
+
+model SalaryStructure {
+  id                 String                @id @default(uuid()) @db.Uuid
+  employeeId         String                @map("employee_id") @db.Uuid
+  employmentPeriodId String                @map("employment_period_id") @db.Uuid
+  sourceTemplateId   String?               @map("source_template_id") @db.Uuid
+  currencyCode       String                @map("currency_code") @db.VarChar(3)
+  effectiveFrom      DateTime              @map("effective_from") @db.Date
+  effectiveTo        DateTime?             @map("effective_to") @db.Date
+  status             SalaryStructureStatus @default(ACTIVE)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee         Employee                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employmentPeriod EmploymentPeriod           @relation(fields: [employmentPeriodId], references: [id], onDelete: Restrict)
+  sourceTemplate   SalaryTemplate?            @relation(fields: [sourceTemplateId], references: [id], onDelete: SetNull)
+  currency         Currency                   @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  components       SalaryStructureComponent[]
+  payrollRecords   PayrollRecord[]
+
+  @@index([employeeId, status, effectiveFrom(sort: Desc)])
+  @@index([employmentPeriodId, effectiveFrom, effectiveTo])
+  @@map("salary_structures")
+}
+
+model SalaryStructureComponent {
+  id                String            @id @default(uuid()) @db.Uuid
+  salaryStructureId String            @map("salary_structure_id") @db.Uuid
+  componentId       String?           @map("component_id") @db.Uuid
+  componentCode     String            @map("component_code") @db.VarChar(64)
+  componentName     String            @map("component_name") @db.VarChar(120)
+  category          ComponentCategory
+  calculationType   CalculationType   @map("calculation_type")
+  percentageBasis   PercentageBasis?  @map("percentage_basis")
+  isProratable      Boolean           @map("is_proratable")
+  value             Decimal           @db.Decimal(18, 4)
+  sortOrder         Int               @default(0) @map("sort_order")
+
+  salaryStructure SalaryStructure  @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
+  component       SalaryComponent? @relation(fields: [componentId], references: [id], onDelete: SetNull)
+
+  @@unique([salaryStructureId, componentCode])
+  @@map("salary_structure_components")
+}
+
+model PayrollRecord {
+  id                          String         @id @default(uuid()) @db.Uuid
+  employeeId                  String         @map("employee_id") @db.Uuid
+  employmentPeriodId          String         @map("employment_period_id") @db.Uuid
+  salaryStructureId           String         @map("salary_structure_id") @db.Uuid
+  fxRateId                    String?        @map("fx_rate_id") @db.Uuid
+  periodYear                  Int            @map("period_year") @db.SmallInt
+  periodMonth                 Int            @map("period_month") @db.SmallInt
+  paydayDay                   Int            @map("payday_day") @db.SmallInt
+  paydayDate                  DateTime       @map("payday_date") @db.Date
+  status                      PayrollStatus  @default(DRAFT)
+  employeeCodeSnapshot        String         @map("employee_code_snapshot") @db.VarChar(32)
+  employeeNameSnapshot        String         @map("employee_name_snapshot") @db.VarChar(150)
+  countrySnapshot             String         @map("country_snapshot") @db.VarChar(80)
+  departmentSnapshot          String         @map("department_snapshot") @db.VarChar(100)
+  jobTitleSnapshot            String         @map("job_title_snapshot") @db.VarChar(120)
+  employmentTypeSnapshot      EmploymentType @map("employment_type_snapshot")
+  eligibleDays                Int            @map("eligible_days") @db.SmallInt
+  calendarDaysInMonth         Int            @map("calendar_days_in_month") @db.SmallInt
+  currencyCode                String         @map("currency_code") @db.VarChar(3)
+  appliedFxRate               Decimal?       @map("applied_fx_rate") @db.Decimal(18, 6)
+  grossAmount                 Decimal        @map("gross_amount") @db.Decimal(18, 4)
+  deductionsAmount            Decimal        @map("deductions_amount") @db.Decimal(18, 4)
+  netAmount                   Decimal        @map("net_amount") @db.Decimal(18, 4)
+  employerContributionsAmount Decimal        @map("employer_contributions_amount") @db.Decimal(18, 4)
+  ctcAmount                   Decimal        @map("ctc_amount") @db.Decimal(18, 4)
+  grossUsd                    Decimal?       @map("gross_usd") @db.Decimal(18, 4)
+  deductionsUsd               Decimal?       @map("deductions_usd") @db.Decimal(18, 4)
+  netUsd                      Decimal?       @map("net_usd") @db.Decimal(18, 4)
+  employerContributionsUsd    Decimal?       @map("employer_contributions_usd") @db.Decimal(18, 4)
+  ctcUsd                      Decimal?       @map("ctc_usd") @db.Decimal(18, 4)
+  calculatedAt                DateTime       @map("calculated_at") @db.Timestamptz(3)
+  finalizedAt                 DateTime?      @map("finalized_at") @db.Timestamptz(3)
+  createdAt                   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee         Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employmentPeriod EmploymentPeriod         @relation(fields: [employmentPeriodId], references: [id], onDelete: Restrict)
+  salaryStructure  SalaryStructure          @relation(fields: [salaryStructureId], references: [id], onDelete: Restrict)
+  fxRate           FxRate?                  @relation(fields: [fxRateId], references: [id], onDelete: SetNull)
+  currency         Currency                 @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  components       PayrollRecordComponent[]
+
+  @@unique([employeeId, periodYear, periodMonth])
+  @@index([status, periodYear, periodMonth, countrySnapshot, departmentSnapshot, employmentTypeSnapshot])
+  @@map("payroll_records")
+}
+
+model PayrollRecordComponent {
+  id                  String            @id @default(uuid()) @db.Uuid
+  payrollRecordId     String            @map("payroll_record_id") @db.Uuid
+  componentCode       String            @map("component_code") @db.VarChar(64)
+  componentName       String            @map("component_name") @db.VarChar(120)
+  category            ComponentCategory
+  calculationType     CalculationType   @map("calculation_type")
+  percentageBasis     PercentageBasis?  @map("percentage_basis")
+  isProratable        Boolean           @map("is_proratable")
+  configuredValue     Decimal           @map("configured_value") @db.Decimal(18, 4)
+  baseAmount          Decimal           @map("base_amount") @db.Decimal(18, 4)
+  calculatedAmount    Decimal           @map("calculated_amount") @db.Decimal(18, 4)
+  calculatedAmountUsd Decimal?          @map("calculated_amount_usd") @db.Decimal(18, 4)
+  sortOrder           Int               @default(0) @map("sort_order")
+
+  payrollRecord PayrollRecord @relation(fields: [payrollRecordId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollRecordId, componentCode])
+  @@index([componentCode])
+  @@map("payroll_record_components")
 }
