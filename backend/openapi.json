@@ -1,0 +1,147 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "ACME HR Authentication API", "version": "1.0.0" },
+  "servers": [{ "url": "http://127.0.0.1:3000" }],
+  "security": [{ "bearerSession": [] }],
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "operationId": "registerHr",
+        "summary": "Register a public HR account; login is a separate request",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationCredentials" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created without password data",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "loginHr",
+        "summary": "Verify credentials and create an eight-hour session",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginCredentials" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Session token returned once. Cache-Control: no-store",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "operationId": "getCurrentHr",
+        "summary": "Read the account for a valid, unexpired session",
+        "responses": {
+          "200": {
+            "description": "Current HR account. Cache-Control: no-store",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountResponse" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logoutHr",
+        "summary": "Revoke only the presented session",
+        "responses": {
+          "204": { "description": "Session revoked; no response body" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Check the API process without accessing the database",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "API process is running",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["status"], "additionalProperties": false,
+              "properties": { "status": { "const": "ok" } }
+            } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerSession": {
+        "type": "http", "scheme": "bearer",
+        "description": "Opaque base64url token, valid for eight hours without sliding renewal. Send only in Authorization over HTTPS in production."
+      }
+    },
+    "schemas": {
+      "RegistrationCredentials": {
+        "type": "object", "required": ["email", "password"], "additionalProperties": false,
+        "properties": {
+          "email": { "type": "string", "description": "Trimmed and lowercased, then validated as an email" },
+          "password": { "type": "string", "minLength": 8, "writeOnly": true,
+            "description": "Requires uppercase, lowercase, a digit and a non-whitespace symbol. Preserved exactly."
+          }
+        }
+      },
+      "LoginCredentials": {
+        "type": "object", "required": ["email", "password"], "additionalProperties": false,
+        "properties": {
+          "email": { "type": "string", "description": "Trimmed and lowercased, then validated as an email" },
+          "password": { "type": "string", "minLength": 1, "writeOnly": true }
+        }
+      },
+      "Account": {
+        "type": "object", "required": ["id", "email"], "additionalProperties": false,
+        "properties": { "id": { "type": "string", "format": "uuid" }, "email": { "type": "string", "format": "email" } }
+      },
+      "AccountResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/Account" } }
+      },
+      "LoginResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": {
+          "type": "object", "required": ["account", "token", "expiresAt"], "additionalProperties": false,
+          "properties": {
+            "account": { "$ref": "#/components/schemas/Account" },
+            "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+            "expiresAt": { "type": "string", "format": "date-time" }
+          }
+        } }
+      },
+      "Error": {
+        "type": "object", "required": ["error"], "additionalProperties": false,
+        "properties": { "error": {
+          "type": "object", "required": ["code", "message"], "additionalProperties": false,
+          "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+        } }
+      }
+    },
+    "responses": {
+      "BadRequest": { "description": "Invalid request or registration password policy violation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Unauthorized": { "description": "Invalid credentials or a missing, invalid, expired or revoked session", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Conflict": { "description": "Email already registered (EMAIL_ALREADY_REGISTERED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    }
+  }
+}

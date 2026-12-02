@@ -70,4 +70,7 @@ Identifiers follow v1.2 and supersede earlier drafts. See the [approved decision
 | BR-64 | Protected salary data requires authentication. |
 | BR-65 | Passwords securely hashed. |
 | BR-66 | Database operations preserve transactional consistency. |
+| BR-67 | Public HR registration requires a valid, unique email after trimming and lowercasing. |
+| BR-68 | HR registration passwords require at least eight characters with uppercase, lowercase, a number and a symbol. |
+| BR-69 | HR sessions expire eight hours after login, with no sliding renewal. Reject at the expiry instant and invalidate the presented session on logout. Persist only session token hashes. |
 

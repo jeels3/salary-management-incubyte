@@ -1,6 +1,6 @@
 # ACME Salary Management System
 
-**Status:** Backend and local database setup. Product feature development is pending.
+**Status:** Backend HR registration, login, session expiry, logout and protected API access are implemented. Compensation features and the React UI are pending.
 
 ## Overview
 
@@ -12,7 +12,7 @@ Employee management, configurable salary components, reusable templates, employe
 
 ## Technology
 
-The backend will run on Node.js with strict TypeScript. The frontend will use React.js, and PostgreSQL will store employee and salary data. Keep salary calculations in TypeScript modules independent of HTTP, React and persistence. Select the specific frameworks and test tools during architecture review.
+The backend uses Node.js, strict TypeScript, Fastify, Prisma and PostgreSQL, with Zod validation and Vitest/Supertest tests. The frontend will use React.js. Keep salary calculations in TypeScript modules independent of HTTP, React and persistence.
 
 ## Documentation
 
@@ -24,6 +24,8 @@ The backend will run on Node.js with strict TypeScript. The frontend will use Re
 | [Specifications](specifications.md) | Functional requirements and approved payroll decisions |
 | [Business rules](business-rules.md) | Domain constraints |
 | [Acceptance criteria](acceptance-criteria.md) | Observable behaviors and test priorities |
+| [HR authentication](docs/features/hr-authentication.md) | Registration, password and session decisions and verification |
+| [Authentication API contract](backend/openapi.json) | OpenAPI request, response and bearer-session contract |
 
 ## Test-driven development
 
@@ -37,7 +39,7 @@ Use deterministic domain unit tests for salary and date rules, Node.js API and P
 
 ## Setup, tests and deployment
 
-Start PostgreSQL from the repository root, then install and start the backend. Use Node.js 22.12 or newer and Docker Compose.
+Start PostgreSQL from the repository root, then install and start the backend. Use Node.js 22.12+, 24 or 26+ (Vitest does not declare Node 25 support) and Docker Compose.
 
 ```powershell
 docker compose up -d --wait db
@@ -49,7 +51,21 @@ npm run build
 npm run dev
 ```
 
-The API listens on http://127.0.0.1:3000. Request `GET /health` to check the API process. PostgreSQL listens on `127.0.0.1:55432`. The initial Prisma migration creates `hr_users` and `sessions` for the upcoming FR-09 login slice. Use the example database credentials only for local development.
+The API listens on http://127.0.0.1:3000. Request `GET /health` to check the API process. PostgreSQL listens on `127.0.0.1:55432`. The initial Prisma migration creates `hr_users` and `sessions`. Use the example database credentials only for local development.
+
+Anyone can register through `POST /auth/register` with JSON email and password. Passwords require at least eight characters with uppercase, lowercase, a number and a symbol. Then call `POST /auth/login` with the same credentials. It returns `data.token` and `data.expiresAt`. Use `Authorization: Bearer <token>` for `GET /auth/me`, `POST /auth/logout` and future protected APIs. Sessions expire after eight hours and logout revokes the current token. Registration does not automatically log in. Use HTTPS in production and keep tokens out of URLs and logs.
+
+Run checks from `backend`:
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+$env:TEST_DATABASE_URL = 'postgresql://acme:acme_local_dev@127.0.0.1:55432/acme_salary'
+npm run test:integration
+```
+
+Integration tests require the migrated local database. They use synthetic records inside transactions and roll those transactions back. ESLint is not configured. No deployment or UI end-to-end verification is included in this backend slice.
 
 ## Assessment deliverables
 

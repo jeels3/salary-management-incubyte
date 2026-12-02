@@ -27,4 +27,4 @@ Excel import/export (focus on core workflows); bank transfers (avoid external pa
 
 ## Success
 
-HR can manage different compensation structures, reuse templates, calculate monthly salary accurately, inspect history and analyze cross-country compensation. Approved payroll policies are recorded in [specifications.md](specifications.md); no application has been implemented.
+HR can manage different compensation structures, reuse templates, calculate monthly salary accurately, inspect history and analyze cross-country compensation. Approved payroll policies are recorded in [specifications.md](specifications.md). Backend HR authentication is implemented; compensation features and the React UI remain pending.

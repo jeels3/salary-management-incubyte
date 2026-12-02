@@ -1,7 +1,37 @@
 import Fastify from "fastify";
+import { SessionError } from "./auth/services/session.service.js";
+import { registerAuthenticationRoutes } from "./auth/http/auth.routes.js";
+import type { AuthenticationServices } from "./auth/http/authentication.types.js";
+import { handleApplicationError } from "./auth/http/error-handler.js";
 
-export function buildApp() {
+export function buildApp(options: { authentication?: AuthenticationServices } = {}) {
   const app = Fastify();
-  app.get("/health", async () => ({ status: "ok" }));
+  app.decorateRequest("hrAccount", null);
+  app.decorateRequest("sessionToken", null);
+  app.setErrorHandler(handleApplicationError);
+  app.setNotFoundHandler(async (_incoming, reply) => {
+    return reply.status(404).send({ error: { code: "NOT_FOUND", message: "Route not found" } });
+  });
+  app.addHook("onRequest", async (incoming) => {
+    if (incoming.routeOptions.config.public === true) {
+      return;
+    }
+    const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(incoming.headers.authorization ?? "");
+    if (!bearer || !options.authentication) {
+      throw new SessionError();
+    }
+    incoming.hrAccount = await options.authentication.sessions.authenticate(bearer[1]);
+    incoming.sessionToken = bearer[1];
+  });
+  app.addHook("onSend", async (incoming, reply, payload) => {
+    if (incoming.url.split("?")[0].startsWith("/auth/")) {
+      reply.header("Cache-Control", "no-store");
+    }
+    return payload;
+  });
+  app.get("/health", { config: { public: true } }, async () => ({ status: "ok" }));
+  if (options.authentication) {
+    registerAuthenticationRoutes(app, options.authentication);
+  }
   return app;
 }

@@ -38,6 +38,8 @@ Provide headcount, gross, net, deductions, employer contributions, CTC, average,
 
 Basic HR email/password login, logout, session expiry, protected UI and server endpoints. Reject invalid credentials and unauthenticated access; hash passwords, keep secrets out of Git. Advanced roles and employee self-service excluded.
 
+Approved authentication decisions: anyone can register an HR account; normalize HR email by trimming and lowercasing and reject duplicate normalized email. Registration passwords require at least eight characters with uppercase, lowercase, a number and a symbol. Login sessions have a fixed eight-hour lifetime. Registration does not automatically log in. The backend uses opaque bearer sessions; store only token hashes, invalidate the presented session on logout and reject sessions at their expiry instant. See [HR authentication](docs/features/hr-authentication.md) for the API contract and verification. These decisions were approved in the implementation conversation and do not alter payroll policies.
+
 ## Non-functional requirements
 
 NFR-01--14: performance for 10,000 employees; pagination and database aggregation; maintainability; isolated domain testability; decimal accuracy; transactional reliability; secure access and HTTPS; relational integrity; reproducible migrations and synthetic data; clear validation and previews; accessible UI; deployed delivery; deterministic tests; engineering documentation. Proposed benchmarks (not measured): listings/search \<500 ms, individual calculation \<200 ms, analytics \<2 s, 10,000 monthly calculations \<60 s. Establish environment and workload before evaluating.

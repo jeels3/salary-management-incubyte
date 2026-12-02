@@ -127,6 +127,9 @@ These are behavioural scenarios, not executed tests. Monetary examples use illus
 | AC-09.3 | Unauthenticated protected API | deny. |
 | AC-09.4 | Logout | session invalid. |
 | AC-09.5 | Expired session | protected access denied. |
+| AC-09.6 | Anyone registers with a valid unique normalized email and a compliant password | Create an HR account, store only a password hash and return only account ID and email. Reject duplicate normalized emails. |
+| AC-09.7 | Registration password has fewer than eight characters or lacks uppercase, lowercase, a digit or a symbol | Reject registration. |
+| AC-09.8 | A login session reaches exactly eight hours of age | Reject protected access; prior requests do not extend expiry. |
 
 ## First TDD scenarios
 
@@ -143,4 +146,4 @@ For the first red test, request the employee list without an HR session and asse
 
 ## Verification workflow
 
-Select one AC, link applicable BR identifiers, write a failing test, verify the failure, implement minimally, refactor and run regressions. Use integration tests for persistence and security. Record actual outcomes; no tests have been run.
+Select one AC, link applicable BR identifiers, write a failing test, verify the failure, implement minimally, refactor and run regressions. Use integration tests for persistence and security. Record actual outcomes; see the [HR authentication verification](docs/features/hr-authentication.md) for executed checks on FR-09. Other scenarios remain acceptance criteria rather than claims of implementation.
