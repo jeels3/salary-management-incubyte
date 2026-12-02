@@ -7,6 +7,8 @@ import { registerEmployeeRoutes } from "./employees/presentation/employee.routes
 import { handleApplicationError } from "./http/error-handler.js";
 import type { SalaryComponentService } from "./salary-components/application/salary-component.service.js";
 import { registerSalaryComponentRoutes } from "./salary-components/presentation/salary-component.routes.js";
+import type { SalaryStructureService } from "./salary-structures/application/salary-structure.service.js";
+import { registerSalaryStructureRoutes } from "./salary-structures/presentation/salary-structure.routes.js";
 import type { SalaryTemplateService } from "./salary-templates/application/salary-template.service.js";
 import { registerSalaryTemplateRoutes } from "./salary-templates/presentation/salary-template.routes.js";
 
@@ -15,6 +17,7 @@ export function buildApp(options: {
   employees?: EmployeeService;
   salaryComponents?: SalaryComponentService;
   salaryTemplates?: SalaryTemplateService;
+  salaryStructures?: SalaryStructureService;
 } = {}) {
   const app = Fastify();
   app.decorateRequest("hrAccount", null);
@@ -52,6 +55,9 @@ export function buildApp(options: {
   }
   if (options.salaryTemplates) {
     registerSalaryTemplateRoutes(app, options.salaryTemplates);
+  }
+  if (options.salaryStructures) {
+    registerSalaryStructureRoutes(app, options.salaryStructures);
   }
   return app;
 }

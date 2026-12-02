@@ -572,3 +572,65 @@ select {
   font-size: 1rem;
   color: var(--ink);
 }
+
+
+.salary-section {
+  margin-top: 24px;
+}
+
+.nested-form-box {
+  padding: 20px;
+  margin-bottom: 22px;
+  border: 1px solid #dce5e7;
+  border-radius: 12px;
+  background: #fbfcfd;
+}
+
+.lookup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+
+.lookup-bar .field {
+  margin-bottom: 0;
+  min-width: 200px;
+}
+
+.structure-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.structure-card {
+  padding: 16px 18px;
+  border: 1px solid #e3eaec;
+  border-radius: 10px;
+  background: #fafcfc;
+}
+
+.structure-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.structure-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.structure-totals-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: .9375rem;
+  margin-bottom: 6px;
+}

@@ -2,6 +2,10 @@ import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
+import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
+import type { SalaryStructureApi } from "../../salary-structures/api/salary-structure-api";
+import { EmployeeSalarySection } from "../../salary-structures/components/EmployeeSalarySection";
+import type { SalaryTemplateApi } from "../../salary-templates/api/salary-template-api";
 import { EmployeeApiError, employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
 import {
   isoDateInputSchema,
@@ -23,7 +27,17 @@ function toFormValues(employee: Employee): UpdateEmployeeFormInput {
   };
 }
 
-export function EmployeeDetailPage({ api }: { api: EmployeeApi }) {
+export function EmployeeDetailPage({
+  api,
+  salaryStructureApi,
+  salaryTemplateApi,
+  salaryComponentApi,
+}: {
+  api: EmployeeApi;
+  salaryStructureApi: SalaryStructureApi;
+  salaryTemplateApi: SalaryTemplateApi;
+  salaryComponentApi: SalaryComponentApi;
+}) {
   const { id } = useParams<{ id: string }>();
   const { session, expireSession } = useAuth();
   const [employee, setEmployee] = useState<Employee | null>(null);
@@ -345,6 +359,15 @@ export function EmployeeDetailPage({ api }: { api: EmployeeApi }) {
               </section>
             </div>
           </div>
+
+          <EmployeeSalarySection
+            token={token}
+            employee={employee}
+            structureApi={salaryStructureApi}
+            templateApi={salaryTemplateApi}
+            componentApi={salaryComponentApi}
+            onUnauthorized={expireSession}
+          />
         </>
       )}
     </WorkspaceLayout>

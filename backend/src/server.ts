@@ -4,6 +4,7 @@ import { createAuthenticationServices } from "./auth/authentication.js";
 import { createDatabase } from "./db.js";
 import { createEmployeeService } from "./employees/employees.js";
 import { createSalaryComponentService } from "./salary-components/salary-components.js";
+import { createSalaryStructureService } from "./salary-structures/salary-structures.js";
 import { createSalaryTemplateService } from "./salary-templates/salary-templates.js";
 
 const connectionString = process.env.DATABASE_URL;
@@ -16,6 +17,7 @@ const app = buildApp({
   employees: createEmployeeService(database),
   salaryComponents: createSalaryComponentService(database),
   salaryTemplates: createSalaryTemplateService(database),
+  salaryStructures: createSalaryStructureService(database),
 });
 app.addHook("onClose", async () => { await database.$disconnect(); });
 process.once("SIGINT", () => { void app.close(); });

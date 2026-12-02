@@ -13,6 +13,10 @@ import {
 } from "../features/salary-components/api/salary-component-api";
 import { SalaryComponentsPage } from "../features/salary-components/pages/SalaryComponentsPage";
 import {
+  createSalaryStructureApi,
+  type SalaryStructureApi,
+} from "../features/salary-structures/api/salary-structure-api";
+import {
   createSalaryTemplateApi,
   type SalaryTemplateApi,
 } from "../features/salary-templates/api/salary-template-api";
@@ -22,17 +26,20 @@ const defaultAuthApi = createAuthApi();
 const defaultEmployeeApi = createEmployeeApi();
 const defaultSalaryComponentApi = createSalaryComponentApi();
 const defaultSalaryTemplateApi = createSalaryTemplateApi();
+const defaultSalaryStructureApi = createSalaryStructureApi();
 
 export function App({
   api = defaultAuthApi,
   employeeApi = defaultEmployeeApi,
   salaryComponentApi = defaultSalaryComponentApi,
   salaryTemplateApi = defaultSalaryTemplateApi,
+  salaryStructureApi = defaultSalaryStructureApi,
 }: {
   api?: AuthApi;
   employeeApi?: EmployeeApi;
   salaryComponentApi?: SalaryComponentApi;
   salaryTemplateApi?: SalaryTemplateApi;
+  salaryStructureApi?: SalaryStructureApi;
 }) {
   return (
     <BrowserRouter>
@@ -42,7 +49,17 @@ export function App({
           <Route path="/register" element={<AuthPage mode="register" />} />
           <Route path="/workspace" element={<WorkspacePage />} />
           <Route path="/employees" element={<EmployeesPage api={employeeApi} />} />
-          <Route path="/employees/:id" element={<EmployeeDetailPage api={employeeApi} />} />
+          <Route
+            path="/employees/:id"
+            element={
+              <EmployeeDetailPage
+                api={employeeApi}
+                salaryStructureApi={salaryStructureApi}
+                salaryTemplateApi={salaryTemplateApi}
+                salaryComponentApi={salaryComponentApi}
+              />
+            }
+          />
           <Route path="/salary-components" element={<SalaryComponentsPage api={salaryComponentApi} />} />
           <Route
             path="/salary-templates"

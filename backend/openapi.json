@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "ACME Salary Management API", "version": "1.3.0" },
+  "info": { "title": "ACME Salary Management API", "version": "1.4.0" },
   "servers": [{ "url": "http://127.0.0.1:3000" }],
   "security": [{ "bearerSession": [] }],
   "paths": {
@@ -318,6 +318,88 @@
         }
       }
     },
+    "/employees/{employeeId}/salary-structures": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "listEmployeeSalaryStructures",
+        "summary": "List an employee's salary structures and revision history",
+        "parameters": [
+          { "name": "includeInvalidated", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary structures ordered by effectiveFrom descending",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "assignEmployeeSalaryStructure",
+        "summary": "Assign an initial salary structure or create an effective-dated salary revision",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssignSalaryStructureRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable salary structure snapshot created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/StructureConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/salary-structures/applicable": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getApplicableSalaryStructure",
+        "summary": "Retrieve the active salary structure applicable on a given date",
+        "parameters": [
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Applicable structure or null",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NullableSalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-structures/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryStructureById",
+        "summary": "Retrieve a single salary structure snapshot",
+        "responses": {
+          "200": {
+            "description": "Salary structure found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/salary-templates/preview": {
       "post": {
         "operationId": "previewSalaryTemplate",
@@ -371,6 +453,88 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/TemplateConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/salary-structures": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "listEmployeeSalaryStructures",
+        "summary": "List an employee's salary structures and revision history",
+        "parameters": [
+          { "name": "includeInvalidated", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary structures ordered by effectiveFrom descending",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "assignEmployeeSalaryStructure",
+        "summary": "Assign an initial salary structure or create an effective-dated salary revision",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssignSalaryStructureRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable salary structure snapshot created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/StructureConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/salary-structures/applicable": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getApplicableSalaryStructure",
+        "summary": "Retrieve the active salary structure applicable on a given date",
+        "parameters": [
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Applicable structure or null",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NullableSalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-structures/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryStructureById",
+        "summary": "Retrieve a single salary structure snapshot",
+        "responses": {
+          "200": {
+            "description": "Salary structure found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -451,6 +615,88 @@
         }
       }
     },
+    "/employees/{employeeId}/salary-structures": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "listEmployeeSalaryStructures",
+        "summary": "List an employee's salary structures and revision history",
+        "parameters": [
+          { "name": "includeInvalidated", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary structures ordered by effectiveFrom descending",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "assignEmployeeSalaryStructure",
+        "summary": "Assign an initial salary structure or create an effective-dated salary revision",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssignSalaryStructureRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable salary structure snapshot created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/StructureConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/salary-structures/applicable": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getApplicableSalaryStructure",
+        "summary": "Retrieve the active salary structure applicable on a given date",
+        "parameters": [
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Applicable structure or null",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NullableSalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-structures/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryStructureById",
+        "summary": "Retrieve a single salary structure snapshot",
+        "responses": {
+          "200": {
+            "description": "Salary structure found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/salary-templates/preview": {
       "post": {
         "operationId": "previewSalaryTemplate",
@@ -504,6 +750,107 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/TemplateConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/salary-structures": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "listEmployeeSalaryStructures",
+        "summary": "List an employee's salary structures and revision history",
+        "parameters": [
+          { "name": "includeInvalidated", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary structures ordered by effectiveFrom descending",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "assignEmployeeSalaryStructure",
+        "summary": "Assign an initial salary structure or create an effective-dated salary revision",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssignSalaryStructureRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable salary structure snapshot created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/StructureConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/salary-structures/applicable": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getApplicableSalaryStructure",
+        "summary": "Retrieve the active salary structure applicable on a given date",
+        "parameters": [
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Applicable structure or null",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NullableSalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-structures/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryStructureById",
+        "summary": "Retrieve a single salary structure snapshot",
+        "responses": {
+          "200": {
+            "description": "Salary structure found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateSalaryStructure",
+        "summary": "Edit an unfinalized active salary structure via invalidate-and-replace",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSalaryStructureRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated salary structure snapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryStructureResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/StructureConflict" },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -896,6 +1243,96 @@
       "SalaryTemplateListResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryTemplate" } } }
+      },
+      "SalaryTotals": {
+        "type": "object",
+        "required": ["gross", "deductions", "net", "employerContributions", "ctc"],
+        "additionalProperties": false,
+        "properties": {
+          "gross": { "type": "string" },
+          "deductions": { "type": "string" },
+          "net": { "type": "string" },
+          "employerContributions": { "type": "string" },
+          "ctc": { "type": "string" }
+        }
+      },
+      "SalaryStructureComponent": {
+        "type": "object",
+        "required": [
+          "id", "componentId", "componentCode", "componentName", "category",
+          "calculationType", "percentageBasis", "isProratable", "value", "sortOrder"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "componentId": { "type": ["string", "null"], "format": "uuid" },
+          "componentCode": { "type": "string" },
+          "componentName": { "type": "string" },
+          "category": { "$ref": "#/components/schemas/ComponentCategory" },
+          "calculationType": { "$ref": "#/components/schemas/CalculationType" },
+          "percentageBasis": { "type": ["string", "null"], "enum": ["BASIC", "GROSS", null] },
+          "isProratable": { "type": "boolean" },
+          "value": { "type": "string" },
+          "sortOrder": { "type": "integer" }
+        }
+      },
+      "SalaryStructure": {
+        "type": "object",
+        "required": [
+          "id", "employeeId", "employmentPeriodId", "sourceTemplateId", "sourceTemplateName",
+          "currencyCode", "currencyPrecision", "effectiveFrom", "effectiveTo", "status",
+          "components", "totals", "createdAt", "updatedAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "employeeId": { "type": "string", "format": "uuid" },
+          "employmentPeriodId": { "type": "string", "format": "uuid" },
+          "sourceTemplateId": { "type": ["string", "null"], "format": "uuid" },
+          "sourceTemplateName": { "type": ["string", "null"] },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "currencyPrecision": { "type": "integer" },
+          "effectiveFrom": { "type": "string", "format": "date" },
+          "effectiveTo": { "type": ["string", "null"], "format": "date" },
+          "status": { "type": "string", "enum": ["ACTIVE", "INVALIDATED"] },
+          "components": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryStructureComponent" } },
+          "totals": { "$ref": "#/components/schemas/SalaryTotals" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AssignSalaryStructureRequest": {
+        "type": "object",
+        "required": ["currencyCode", "effectiveFrom"],
+        "additionalProperties": false,
+        "properties": {
+          "sourceTemplateId": { "type": ["string", "null"], "format": "uuid" },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "effectiveFrom": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/SalaryTemplateComponentInput" } }
+        }
+      },
+      "UpdateSalaryStructureRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "sourceTemplateId": { "type": ["string", "null"], "format": "uuid" },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/SalaryTemplateComponentInput" } }
+        }
+      },
+      "SalaryStructureResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/SalaryStructure" } }
+      },
+      "NullableSalaryStructureResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "oneOf": [{ "$ref": "#/components/schemas/SalaryStructure" }, { "type": "null" }] } }
+      },
+      "SalaryStructureListResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryStructure" } } }
       }
     },
     "responses": {
@@ -906,6 +1343,7 @@
       "EmployeeConflict": { "description": "Duplicate employee code/email or invalid employee lifecycle state transition", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "ComponentConflict": { "description": "Duplicate salary component code (COMPONENT_CODE_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "TemplateConflict": { "description": "Duplicate salary template name (TEMPLATE_NAME_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "StructureConflict": { "description": "Inactive employee, overlapping revision, or finalized payroll conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
     }
   }
