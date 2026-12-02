@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "ACME Salary Management API", "version": "1.2.0" },
+  "info": { "title": "ACME Salary Management API", "version": "1.3.0" },
   "servers": [{ "url": "http://127.0.0.1:3000" }],
   "security": [{ "bearerSession": [] }],
   "paths": {
@@ -280,6 +280,101 @@
         }
       }
     },
+    "/salary-templates": {
+      "get": {
+        "operationId": "listSalaryTemplates",
+        "summary": "List and filter configured salary templates",
+        "parameters": [
+          { "name": "search", "in": "query", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "currencyCode", "in": "query", "schema": { "type": "string", "minLength": 3, "maxLength": 3 } },
+          { "name": "isActive", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary templates ordered by name",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createSalaryTemplate",
+        "summary": "Create a reusable currency-scoped salary template",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateSalaryTemplateRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Salary template created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/TemplateConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-templates/preview": {
+      "post": {
+        "operationId": "previewSalaryTemplate",
+        "summary": "Preview monthly salary breakdown and totals using FR-05 calculation rules",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewSalaryTemplateRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Calculated monthly salary breakdown and totals",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryCalculationResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-templates/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryTemplateById",
+        "summary": "Retrieve a single salary template",
+        "responses": {
+          "200": {
+            "description": "Salary template found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateSalaryTemplate",
+        "summary": "Update a salary template without altering existing employee assignment snapshots",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSalaryTemplateRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Salary template updated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/TemplateConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/salary-components/{id}": {
       "parameters": [
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
@@ -314,6 +409,101 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/ComponentConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-templates": {
+      "get": {
+        "operationId": "listSalaryTemplates",
+        "summary": "List and filter configured salary templates",
+        "parameters": [
+          { "name": "search", "in": "query", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "currencyCode", "in": "query", "schema": { "type": "string", "minLength": 3, "maxLength": 3 } },
+          { "name": "isActive", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary templates ordered by name",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createSalaryTemplate",
+        "summary": "Create a reusable currency-scoped salary template",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateSalaryTemplateRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Salary template created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/TemplateConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-templates/preview": {
+      "post": {
+        "operationId": "previewSalaryTemplate",
+        "summary": "Preview monthly salary breakdown and totals using FR-05 calculation rules",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewSalaryTemplateRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Calculated monthly salary breakdown and totals",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryCalculationResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-templates/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryTemplateById",
+        "summary": "Retrieve a single salary template",
+        "responses": {
+          "200": {
+            "description": "Salary template found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateSalaryTemplate",
+        "summary": "Update a salary template without altering existing employee assignment snapshots",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSalaryTemplateRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Salary template updated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryTemplateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/TemplateConflict" },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -573,6 +763,139 @@
       "SalaryComponentListResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryComponent" } } }
+      },
+      "SalaryTemplateComponentInput": {
+        "type": "object",
+        "required": ["componentId"],
+        "additionalProperties": false,
+        "properties": {
+          "componentId": { "type": "string", "format": "uuid" },
+          "value": { "type": ["string", "number"] },
+          "sortOrder": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "SalaryTemplateComponent": {
+        "type": "object",
+        "required": [
+          "id", "componentId", "componentCode", "componentName", "category",
+          "calculationType", "percentageBasis", "isProratable", "isActive", "value", "sortOrder"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "componentId": { "type": "string", "format": "uuid" },
+          "componentCode": { "type": "string" },
+          "componentName": { "type": "string" },
+          "category": { "$ref": "#/components/schemas/ComponentCategory" },
+          "calculationType": { "$ref": "#/components/schemas/CalculationType" },
+          "percentageBasis": { "type": ["string", "null"], "enum": ["BASIC", "GROSS", null] },
+          "isProratable": { "type": "boolean" },
+          "isActive": { "type": "boolean" },
+          "value": { "type": "string" },
+          "sortOrder": { "type": "integer" }
+        }
+      },
+      "SalaryTemplate": {
+        "type": "object",
+        "required": ["id", "name", "description", "currencyCode", "isActive", "components", "createdAt", "updatedAt"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "maxLength": 120 },
+          "description": { "type": ["string", "null"] },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "isActive": { "type": "boolean" },
+          "components": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryTemplateComponent" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CreateSalaryTemplateRequest": {
+        "type": "object",
+        "required": ["name", "currencyCode", "components"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "description": { "type": ["string", "null"] },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "isActive": { "type": "boolean" },
+          "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/SalaryTemplateComponentInput" } }
+        }
+      },
+      "UpdateSalaryTemplateRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "description": { "type": ["string", "null"] },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "isActive": { "type": "boolean" },
+          "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/SalaryTemplateComponentInput" } }
+        }
+      },
+      "PreviewSalaryTemplateRequest": {
+        "type": "object",
+        "required": ["currencyCode", "components"],
+        "additionalProperties": false,
+        "properties": {
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/SalaryTemplateComponentInput" } }
+        }
+      },
+      "SalaryCalculationResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["currencyCode", "currencyPrecision", "components", "totals"],
+            "additionalProperties": false,
+            "properties": {
+              "currencyCode": { "type": "string" },
+              "currencyPrecision": { "type": "integer" },
+              "components": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["code", "name", "category", "calculationType", "percentageBasis", "configuredValue", "baseAmount", "calculatedAmount"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": { "type": "string" },
+                    "name": { "type": "string" },
+                    "category": { "$ref": "#/components/schemas/ComponentCategory" },
+                    "calculationType": { "$ref": "#/components/schemas/CalculationType" },
+                    "percentageBasis": { "type": ["string", "null"], "enum": ["BASIC", "GROSS", null] },
+                    "configuredValue": { "type": "string" },
+                    "baseAmount": { "type": "string" },
+                    "calculatedAmount": { "type": "string" }
+                  }
+                }
+              },
+              "totals": {
+                "type": "object",
+                "required": ["gross", "deductions", "net", "employerContributions", "ctc"],
+                "additionalProperties": false,
+                "properties": {
+                  "gross": { "type": "string" },
+                  "deductions": { "type": "string" },
+                  "net": { "type": "string" },
+                  "employerContributions": { "type": "string" },
+                  "ctc": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "SalaryTemplateResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/SalaryTemplate" } }
+      },
+      "SalaryTemplateListResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryTemplate" } } }
       }
     },
     "responses": {
@@ -582,6 +905,7 @@
       "Conflict": { "description": "Email already registered (EMAIL_ALREADY_REGISTERED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "EmployeeConflict": { "description": "Duplicate employee code/email or invalid employee lifecycle state transition", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "ComponentConflict": { "description": "Duplicate salary component code (COMPONENT_CODE_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "TemplateConflict": { "description": "Duplicate salary template name (TEMPLATE_NAME_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
     }
   }

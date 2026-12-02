@@ -12,19 +12,27 @@ import {
   type SalaryComponentApi,
 } from "../features/salary-components/api/salary-component-api";
 import { SalaryComponentsPage } from "../features/salary-components/pages/SalaryComponentsPage";
+import {
+  createSalaryTemplateApi,
+  type SalaryTemplateApi,
+} from "../features/salary-templates/api/salary-template-api";
+import { SalaryTemplatesPage } from "../features/salary-templates/pages/SalaryTemplatesPage";
 
 const defaultAuthApi = createAuthApi();
 const defaultEmployeeApi = createEmployeeApi();
 const defaultSalaryComponentApi = createSalaryComponentApi();
+const defaultSalaryTemplateApi = createSalaryTemplateApi();
 
 export function App({
   api = defaultAuthApi,
   employeeApi = defaultEmployeeApi,
   salaryComponentApi = defaultSalaryComponentApi,
+  salaryTemplateApi = defaultSalaryTemplateApi,
 }: {
   api?: AuthApi;
   employeeApi?: EmployeeApi;
   salaryComponentApi?: SalaryComponentApi;
+  salaryTemplateApi?: SalaryTemplateApi;
 }) {
   return (
     <BrowserRouter>
@@ -36,6 +44,10 @@ export function App({
           <Route path="/employees" element={<EmployeesPage api={employeeApi} />} />
           <Route path="/employees/:id" element={<EmployeeDetailPage api={employeeApi} />} />
           <Route path="/salary-components" element={<SalaryComponentsPage api={salaryComponentApi} />} />
+          <Route
+            path="/salary-templates"
+            element={<SalaryTemplatesPage api={salaryTemplateApi} componentApi={salaryComponentApi} />}
+          />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </AuthProvider>

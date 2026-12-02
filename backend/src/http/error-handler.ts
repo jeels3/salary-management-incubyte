@@ -4,7 +4,9 @@ import { LoginError } from "../auth/services/login.service.js";
 import { RegistrationError } from "../auth/services/register.service.js";
 import { SessionError } from "../auth/services/session.service.js";
 import { EmployeeError } from "../employees/domain/employee.errors.js";
+import { SalaryCalculationError } from "../salary-calculation/domain/salary-calculation.errors.js";
 import { SalaryComponentError } from "../salary-components/domain/salary-component.errors.js";
+import { SalaryTemplateError } from "../salary-templates/domain/salary-template.errors.js";
 
 function mapEmployeeErrorStatus(error: EmployeeError): number {
   switch (error.code) {
@@ -36,6 +38,24 @@ function mapSalaryComponentErrorStatus(error: SalaryComponentError): number {
   }
 }
 
+function mapSalaryTemplateErrorStatus(error: SalaryTemplateError): number {
+  switch (error.code) {
+    case "TEMPLATE_NOT_FOUND":
+      return 404;
+    case "TEMPLATE_NAME_ALREADY_EXISTS":
+      return 409;
+    case "INVALID_TEMPLATE_DATA":
+    case "UNSUPPORTED_CURRENCY":
+    case "COMPONENT_NOT_FOUND":
+    case "INACTIVE_COMPONENT_NOT_ALLOWED":
+    case "DUPLICATE_TEMPLATE_COMPONENT":
+    case "BASIC_COMPONENT_REQUIRED":
+    case "INVALID_BASIC_COMPONENT":
+    case "FIXED_COMPONENT_CURRENCY_MISMATCH":
+      return 400;
+  }
+}
+
 export function handleApplicationError(error: FastifyError, _request: FastifyRequest, reply: FastifyReply) {
   if (error instanceof SessionError || error instanceof LoginError) {
     return reply.status(401).send({ error: { code: error.code, message: error.message } });
@@ -54,6 +74,16 @@ export function handleApplicationError(error: FastifyError, _request: FastifyReq
   }
   if (error instanceof SalaryComponentError) {
     return reply.status(mapSalaryComponentErrorStatus(error)).send({
+      error: { code: error.code, message: error.message },
+    });
+  }
+  if (error instanceof SalaryTemplateError) {
+    return reply.status(mapSalaryTemplateErrorStatus(error)).send({
+      error: { code: error.code, message: error.message },
+    });
+  }
+  if (error instanceof SalaryCalculationError) {
+    return reply.status(400).send({
       error: { code: error.code, message: error.message },
     });
   }

@@ -49,6 +49,17 @@ export function WorkspacePage() {
             Open salary components
           </Link>
         </section>
+
+        <section className="account-card" aria-labelledby="templates-card-heading">
+          <div className="account-card-heading">
+            <div className="account-avatar" aria-hidden="true">ST</div>
+            <div><h2 id="templates-card-heading">Salary templates</h2><span>Reusable packages &amp; previews</span></div>
+          </div>
+          <p className="card-copy">Bundle active components per currency, configure defaults, and preview monthly gross, net, and CTC.</p>
+          <Link to="/salary-templates" className="primary-button inline-button link-button">
+            Open salary templates
+          </Link>
+        </section>
       </div>
     </WorkspaceLayout>
   );
