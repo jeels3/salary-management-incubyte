@@ -57,7 +57,7 @@ export interface AnalyticsFilters {
 
 export function createAnalyticsApi(fetchRequest: typeof fetch = fetch) {
   return {
-    async getSalaryAnalytics(token: string, filters: AnalyticsFilters) {
+    async getSalaryAnalytics(filters: AnalyticsFilters) {
       const params = new URLSearchParams();
       params.set("metric", filters.metric);
       if (filters.periodYear !== undefined) {
@@ -88,7 +88,8 @@ export function createAnalyticsApi(fetchRequest: typeof fetch = fetch) {
       let response: Response;
       try {
         response = await fetchRequest(`/api/analytics/salary?${params.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+          credentials: "same-origin",
         });
       } catch {
         throw new AnalyticsApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please try again.");

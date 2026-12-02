@@ -28,7 +28,7 @@ export class SessionService {
     if (session === null || session.expiresAt.getTime() <= this.dependencies.now().getTime()) {
       throw new SessionError();
     }
-    return session.account;
+    return { account: session.account, expiresAt: session.expiresAt };
   }
 
   async revoke(token: string): Promise<void> {

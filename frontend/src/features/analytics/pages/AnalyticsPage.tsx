@@ -51,14 +51,12 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
   const minUsdId = useId();
   const maxUsdId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token) {
+    if (!session) {
       return;
     }
     let cancelled = false;
-    api.getSalaryAnalytics(token, appliedFilters).then(
+    api.getSalaryAnalytics(appliedFilters).then(
       (loaded) => {
         if (cancelled) {
           return;
@@ -82,7 +80,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, appliedFilters, expireSession, token]);
+  }, [api, appliedFilters, expireSession, session]);
 
   function handleApplyFilters(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -40,17 +40,15 @@ export function SalaryTemplatesPage({
   const currencyId = useId();
   const statusId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token) {
+    if (!session) {
       return;
     }
     let cancelled = false;
     Promise.all([
-      componentApi.listCurrencies(token),
-      componentApi.list(token),
-      api.list(token, appliedFilters),
+      componentApi.listCurrencies(),
+      componentApi.list(),
+      api.list(appliedFilters),
     ]).then(
       ([currencyList, componentList, templateList]) => {
         if (cancelled) {
@@ -86,7 +84,7 @@ export function SalaryTemplatesPage({
     return () => {
       cancelled = true;
     };
-  }, [api, appliedFilters, componentApi, expireSession, reloadCount, token]);
+  }, [api, appliedFilters, componentApi, expireSession, reloadCount, session]);
 
   function handleFilterSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -135,7 +133,6 @@ export function SalaryTemplatesPage({
       {formOpen && (
         <SalaryTemplateForm
           key={formKey}
-          token={token}
           api={api}
           currencies={currencies}
           catalogComponents={catalogComponents}

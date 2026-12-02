@@ -15,7 +15,6 @@ import {
 } from "../schemas/salary-component.schemas";
 
 interface SalaryComponentFormProps {
-  token: string;
   api: SalaryComponentApi;
   currencies: Currency[];
   editingComponent: SalaryComponent | null;
@@ -57,7 +56,6 @@ function createInitialValues(
 }
 
 export function SalaryComponentForm({
-  token,
   api,
   currencies,
   editingComponent,
@@ -117,8 +115,8 @@ export function SalaryComponentForm({
     setPending(true);
     try {
       const saved = isEditing
-        ? await api.update(token, editingComponent.id, parsed.data)
-        : await api.create(token, parsed.data);
+        ? await api.update(editingComponent.id, parsed.data)
+        : await api.create(parsed.data);
       onSaved(saved, isEditing ? "edit" : "create");
     } catch (error) {
       if (error instanceof SalaryComponentApiError && error.status === 401) {

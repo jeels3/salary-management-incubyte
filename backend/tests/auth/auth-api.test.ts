@@ -177,4 +177,81 @@ describe("HR authentication API", () => {
       await app.close();
     }
   });
+
+  it("returns the current account and session expiry from GET /auth/session", async () => {
+    const { authentication } = createTestAuthentication();
+    const app = buildApp({ authentication });
+    await app.ready();
+    try {
+      await request(app.server).post("/auth/register")
+        .send({ email: "hr@example.test", password: "HrPass1!" }).expect(201);
+      const login = await request(app.server).post("/auth/login")
+        .send({ email: "hr@example.test", password: "HrPass1!" }).expect(200);
+      const response = await request(app.server)
+        .get("/auth/session")
+        .set("Authorization", `Bearer ${login.body.data.token}`)
+        .expect(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.body).toStrictEqual({
+        data: {
+          account: { id: "hr-user-1", email: "hr@example.test" },
+          expiresAt: "2026-12-02T08:00:00.000Z",
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("sets an HttpOnly session cookie on login, authenticates with it, enforces expiry, and clears it on logout", async () => {
+    const { authentication, setTime } = createTestAuthentication();
+    const app = buildApp({ authentication });
+    await app.ready();
+    try {
+      await request(app.server).post("/auth/register")
+        .send({ email: "hr@example.test", password: "HrPass1!" }).expect(201);
+      const login = await request(app.server).post("/auth/login")
+        .send({ email: "hr@example.test", password: "HrPass1!" }).expect(200);
+
+      const setCookies = login.headers["set-cookie"] ?? [];
+      expect(setCookies).toHaveLength(1);
+      const sessionCookieHeader = setCookies[0];
+      expect(sessionCookieHeader).toContain(`acme_session=${login.body.data.token}`);
+      expect(sessionCookieHeader).toContain("HttpOnly");
+      expect(sessionCookieHeader).toContain("SameSite=Lax");
+      expect(sessionCookieHeader).toContain("Path=/");
+      expect(sessionCookieHeader).toContain("Max-Age=28800");
+
+      const cookiePair = sessionCookieHeader.split(";")[0];
+      const sessionResponse = await request(app.server)
+        .get("/auth/session")
+        .set("Cookie", `other=1; ${cookiePair}`)
+        .expect(200);
+      expect(sessionResponse.body).toStrictEqual({
+        data: {
+          account: { id: "hr-user-1", email: "hr@example.test" },
+          expiresAt: "2026-12-02T08:00:00.000Z",
+        },
+      });
+
+      await request(app.server).get("/auth/session").set("Cookie", "acme_session=invalid").expect(401);
+
+      setTime("2026-12-02T08:00:00Z");
+      await request(app.server).get("/auth/session").set("Cookie", cookiePair).expect(401);
+
+      setTime("2026-12-02T01:00:00Z");
+      const logout = await request(app.server)
+        .post("/auth/logout")
+        .set("Cookie", cookiePair)
+        .expect(204);
+      const clearedCookies = logout.headers["set-cookie"] ?? [];
+      expect(clearedCookies).toHaveLength(1);
+      expect(clearedCookies[0]).toContain("acme_session=");
+      expect(clearedCookies[0]).toContain("Max-Age=0");
+      expect(clearedCookies[0]).toContain("HttpOnly");
+      await request(app.server).get("/auth/session").set("Cookie", cookiePair).expect(401);
+    } finally {
+      await app.close();
+    }
+  });
 });

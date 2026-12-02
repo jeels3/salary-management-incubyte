@@ -7,7 +7,7 @@ export function createAuthApi(fetchRequest: typeof fetch = fetch) {
   async function request<T>(path: string, schema: z.ZodType<T>, options: RequestInit) {
     let response: Response;
     try {
-      response = await fetchRequest(`/api/auth/${path}`, { ...options, cache: "no-store", credentials: "omit" });
+      response = await fetchRequest(`/api/auth/${path}`, { ...options, cache: "no-store", credentials: "same-origin" });
     } catch {
       throw new AuthApiError(0, "We couldn't reach ACME. Check your connection and try again.");
     }
@@ -34,11 +34,11 @@ export function createAuthApi(fetchRequest: typeof fetch = fetch) {
     async login(credentials: Credentials) {
       return (await request("login", sessionResponseSchema, credentialOptions(credentials))).data;
     },
-    async getAccount(token: string) {
-      return (await request("me", accountResponseSchema, { headers: { Authorization: `Bearer ${token}` } })).data;
+    async getSession() {
+      return (await request("session", sessionResponseSchema, { method: "GET" })).data;
     },
-    async logout(token: string) {
-      await request("logout", z.null(), { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+    async logout() {
+      await request("logout", z.null(), { method: "POST" });
     },
   };
 }

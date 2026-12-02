@@ -3,7 +3,10 @@ import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../state/auth-context";
 
 export function WorkspacePage() {
-  const { session } = useAuth();
+  const { session, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
   if (!session) {
     return <Navigate to="/login" replace />;
   }

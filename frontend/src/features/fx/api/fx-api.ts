@@ -62,16 +62,17 @@ export function fxErrorMessage(error: unknown): string {
 }
 
 export function createFxApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, token: string, schema: z.ZodType<T>, init: RequestInit = {}) {
+  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
     let response: Response;
     try {
       response = await fetchRequest(url, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
-          Authorization: `Bearer ${token}`,
           ...init.headers,
         },
+        cache: "no-store",
+        credentials: "same-origin",
       });
     } catch {
       throw new FxApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please try again.");
@@ -82,14 +83,14 @@ export function createFxApi(fetchRequest: typeof fetch = fetch) {
   }
 
   return {
-    async listCurrencies(token: string, includeInactive = true) {
+    async listCurrencies(includeInactive = true) {
       const qs = includeInactive ? "?includeInactive=true" : "";
-      const body = await request(`/api/currencies${qs}`, token, currencyListResponseSchema);
+      const body = await request(`/api/currencies${qs}`, currencyListResponseSchema);
       return body.data;
     },
 
-    async createCurrency(token: string, values: CurrencyFormValues) {
-      const body = await request("/api/currencies", token, currencyResponseSchema, {
+    async createCurrency(values: CurrencyFormValues) {
+      const body = await request("/api/currencies", currencyResponseSchema, {
         method: "POST",
         body: JSON.stringify({
           code: values.code.trim().toUpperCase(),
@@ -102,13 +103,11 @@ export function createFxApi(fetchRequest: typeof fetch = fetch) {
     },
 
     async updateCurrency(
-      token: string,
       code: string,
       values: { name?: string; decimalPrecision?: number; isActive?: boolean },
     ) {
       const body = await request(
         `/api/currencies/${encodeURIComponent(code.trim().toUpperCase())}`,
-        token,
         currencyResponseSchema,
         {
           method: "PATCH",
@@ -118,7 +117,7 @@ export function createFxApi(fetchRequest: typeof fetch = fetch) {
       return body.data;
     },
 
-    async listFxRates(token: string, filters: { currencyCode?: string; asOf?: string } = {}) {
+    async listFxRates(filters: { currencyCode?: string; asOf?: string } = {}) {
       const params = new URLSearchParams();
       if (filters.currencyCode?.trim()) {
         params.set("currencyCode", filters.currencyCode.trim().toUpperCase());
@@ -127,12 +126,12 @@ export function createFxApi(fetchRequest: typeof fetch = fetch) {
         params.set("asOf", filters.asOf.trim());
       }
       const qs = params.toString();
-      const body = await request(`/api/fx-rates${qs ? `?${qs}` : ""}`, token, fxRateListResponseSchema);
+      const body = await request(`/api/fx-rates${qs ? `?${qs}` : ""}`, fxRateListResponseSchema);
       return body.data;
     },
 
-    async createFxRate(token: string, values: FxRateFormValues) {
-      const body = await request("/api/fx-rates", token, fxRateResponseSchema, {
+    async createFxRate(values: FxRateFormValues) {
+      const body = await request("/api/fx-rates", fxRateResponseSchema, {
         method: "POST",
         body: JSON.stringify({
           currencyCode: values.currencyCode.trim().toUpperCase(),
@@ -143,17 +142,17 @@ export function createFxApi(fetchRequest: typeof fetch = fetch) {
       return body.data;
     },
 
-    async getApplicableRate(token: string, currencyCode: string, asOf: string) {
+    async getApplicableRate(currencyCode: string, asOf: string) {
       const params = new URLSearchParams({
         currencyCode: currencyCode.trim().toUpperCase(),
         asOf: asOf.trim(),
       });
-      const body = await request(`/api/fx-rates/applicable?${params.toString()}`, token, applicableFxRateResponseSchema);
+      const body = await request(`/api/fx-rates/applicable?${params.toString()}`, applicableFxRateResponseSchema);
       return body.data;
     },
 
-    async convertToUsd(token: string, values: FxConvertFormValues) {
-      const body = await request("/api/fx-rates/convert", token, fxConversionResponseSchema, {
+    async convertToUsd(values: FxConvertFormValues) {
+      const body = await request("/api/fx-rates/convert", fxConversionResponseSchema, {
         method: "POST",
         body: JSON.stringify({
           currencyCode: values.currencyCode.trim().toUpperCase(),

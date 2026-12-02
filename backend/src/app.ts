@@ -3,6 +3,7 @@ import type { AnalyticsService } from "./analytics/application/analytics.service
 import { registerAnalyticsRoutes } from "./analytics/presentation/analytics.routes.js";
 import { registerAuthenticationRoutes } from "./auth/http/auth.routes.js";
 import type { AuthenticationServices } from "./auth/http/authentication.types.js";
+import { readSessionCookie } from "./auth/http/session-cookie.js";
 import { SessionError } from "./auth/services/session.service.js";
 import type { EmployeeService } from "./employees/application/employee.service.js";
 import { registerEmployeeRoutes } from "./employees/presentation/employee.routes.js";
@@ -31,6 +32,7 @@ export function buildApp(options: {
   const app = Fastify();
   app.decorateRequest("hrAccount", null);
   app.decorateRequest("sessionToken", null);
+  app.decorateRequest("sessionExpiresAt", null);
   app.setErrorHandler(handleApplicationError);
   app.setNotFoundHandler(async (_incoming, reply) => {
     return reply.status(404).send({ error: { code: "NOT_FOUND", message: "Route not found" } });
@@ -39,12 +41,14 @@ export function buildApp(options: {
     if (incoming.routeOptions.config.public === true) {
       return;
     }
-    const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(incoming.headers.authorization ?? "");
-    if (!bearer || !options.authentication) {
+    const token = extractSessionToken(incoming.headers.authorization, incoming.headers.cookie);
+    if (!token || !options.authentication) {
       throw new SessionError();
     }
-    incoming.hrAccount = await options.authentication.sessions.authenticate(bearer[1]);
-    incoming.sessionToken = bearer[1];
+    const session = await options.authentication.sessions.authenticate(token);
+    incoming.hrAccount = session.account;
+    incoming.sessionToken = token;
+    incoming.sessionExpiresAt = session.expiresAt;
   });
   app.addHook("onSend", async (incoming, reply, payload) => {
     if (incoming.url.split("?")[0].startsWith("/auth/")) {
@@ -78,4 +82,16 @@ export function buildApp(options: {
     registerAnalyticsRoutes(app, options.analytics);
   }
   return app;
+}
+
+function extractSessionToken(authorizationHeader: string | undefined, cookieHeader: string | undefined): string | null {
+  if (authorizationHeader !== undefined) {
+    const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorizationHeader);
+    return bearer ? bearer[1] : null;
+  }
+  const cookieToken = readSessionCookie(cookieHeader);
+  if (cookieToken && /^[A-Za-z0-9_-]{43}$/.test(cookieToken)) {
+    return cookieToken;
+  }
+  return null;
 }

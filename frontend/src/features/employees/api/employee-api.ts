@@ -80,18 +80,17 @@ function buildListQueryString(filters: EmployeeListFilters): string {
 }
 
 export function createEmployeeApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(path: string, token: string, schema: z.ZodType<T>, init: RequestInit = {}) {
+  async function request<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}) {
     let response: Response;
     try {
       response = await fetchRequest(`/api/employees${path}`, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
-          Authorization: `Bearer ${token}`,
           ...init.headers,
         },
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
       });
     } catch {
       throw new EmployeeApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
@@ -105,40 +104,40 @@ export function createEmployeeApi(fetchRequest: typeof fetch = fetch) {
   }
 
   return {
-    async list(token: string, filters: EmployeeListFilters) {
+    async list(filters: EmployeeListFilters) {
       const qs = buildListQueryString(filters);
-      return (await request(`?${qs}`, token, employeeListResponseSchema)).data;
+      return (await request(`?${qs}`, employeeListResponseSchema)).data;
     },
-    async create(token: string, input: CreateEmployeeFormInput) {
+    async create(input: CreateEmployeeFormInput) {
       return (
-        await request("", token, employeeResponseSchema, {
+        await request("", employeeResponseSchema, {
           method: "POST",
           body: JSON.stringify(input),
         })
       ).data;
     },
-    async getById(token: string, id: string) {
-      return (await request(`/${id}`, token, employeeResponseSchema)).data;
+    async getById(id: string) {
+      return (await request(`/${id}`, employeeResponseSchema)).data;
     },
-    async update(token: string, id: string, input: UpdateEmployeeFormInput) {
+    async update(id: string, input: UpdateEmployeeFormInput) {
       return (
-        await request(`/${id}`, token, employeeResponseSchema, {
+        await request(`/${id}`, employeeResponseSchema, {
           method: "PATCH",
           body: JSON.stringify(input),
         })
       ).data;
     },
-    async deactivate(token: string, id: string, lastWorkingDate: string) {
+    async deactivate(id: string, lastWorkingDate: string) {
       return (
-        await request(`/${id}/deactivate`, token, employeeResponseSchema, {
+        await request(`/${id}/deactivate`, employeeResponseSchema, {
           method: "POST",
           body: JSON.stringify({ lastWorkingDate }),
         })
       ).data;
     },
-    async reactivate(token: string, id: string, joiningDate: string) {
+    async reactivate(id: string, joiningDate: string) {
       return (
-        await request(`/${id}/reactivate`, token, employeeResponseSchema, {
+        await request(`/${id}/reactivate`, employeeResponseSchema, {
           method: "POST",
           body: JSON.stringify({ joiningDate }),
         })

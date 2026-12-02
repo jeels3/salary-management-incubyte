@@ -19,7 +19,6 @@ export const accountSchema = z.object({ id: z.string().uuid(), email: z.string()
 export const accountResponseSchema = z.object({ data: accountSchema });
 export const sessionSchema = z.object({
   account: accountSchema,
-  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   expiresAt: z.iso.datetime(),
 });
 export const sessionResponseSchema = z.object({ data: sessionSchema });

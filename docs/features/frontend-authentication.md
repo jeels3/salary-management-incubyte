@@ -14,6 +14,15 @@ Public routes are `/login` and `/register`. Registration validates the approved 
 
 Session tokens remain in React memory, never local storage, session storage or URLs. Reloading the page requires login again. The UI returns to login at expiry and handles server-rejected sessions. Logout calls the backend before clearing the local session; a failed logout leaves the session available for retry. Forms provide associated labels, field errors, pending states and accessible error/status messages. No credentials are logged.
 
+## Cookie-based session persistence update
+
+At the user's request, authentication now persists across page refreshes via a server-managed `HttpOnly`, `SameSite=Lax`, `Path=/` cookie (`acme_session`) with an eight-hour `Max-Age` and no sliding renewal (`BR-69`):
+
+- `POST /api/auth/login` sets the `acme_session` `HttpOnly` cookie on the response.
+- `AuthProvider` calls `GET /api/auth/session` on startup (waiting on `isLoading` before redirecting) to restore `{ account, expiresAt }` into React state without storing any token in JavaScript memory, `localStorage`, or `sessionStorage`.
+- All frontend API clients send `credentials: "same-origin"` instead of `Authorization: Bearer` headers.
+- `POST /api/auth/logout` revokes the backend session and clears the `acme_session` cookie.
+
 ## Verification plan
 
 Use incremental RED/GREEN cycles for request validation, API errors, registration-to-login navigation, login-to-protected-workspace navigation, invalid credentials, duplicate accounts, logout and expiry. Use a real browser against the local backend/PostgreSQL for the critical registration/login/logout flow. Record actual commands and results after execution. Visual checks include narrow-screen layout and keyboard access. No deployment is authorized by this repository implementation task.

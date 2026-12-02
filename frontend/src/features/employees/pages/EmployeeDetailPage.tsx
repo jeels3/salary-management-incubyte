@@ -60,14 +60,12 @@ export function EmployeeDetailPage({
   const typeId = useId();
   const lifecycleDateId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token || !id) {
+    if (!session || !id) {
       return;
     }
     let cancelled = false;
-    api.getById(token, id).then(
+    api.getById(id).then(
       (data) => {
         if (cancelled) {
           return;
@@ -92,7 +90,7 @@ export function EmployeeDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [api, expireSession, id, token]);
+  }, [api, expireSession, id, session]);
 
   function updateField<K extends keyof UpdateEmployeeFormInput>(field: K, value: UpdateEmployeeFormInput[K]) {
     setFormValues((current) => (current ? { ...current, [field]: value } : current));
@@ -123,7 +121,7 @@ export function EmployeeDetailPage({
 
     setSaving(true);
     try {
-      const updated = await api.update(token, id, parsed.data);
+      const updated = await api.update(id, parsed.data);
       setEmployee(updated);
       setFormValues(toFormValues(updated));
       setStatusMessage("Employee details updated.");
@@ -156,8 +154,8 @@ export function EmployeeDetailPage({
     try {
       const updated =
         employee.status === "ACTIVE"
-          ? await api.deactivate(token, id, parsedDate.data)
-          : await api.reactivate(token, id, parsedDate.data);
+          ? await api.deactivate(id, parsedDate.data)
+          : await api.reactivate(id, parsedDate.data);
       setEmployee(updated);
       setFormValues(toFormValues(updated));
       setLifecycleDate("");
@@ -361,7 +359,6 @@ export function EmployeeDetailPage({
           </div>
 
           <EmployeeSalarySection
-            token={token}
             employee={employee}
             structureApi={salaryStructureApi}
             templateApi={salaryTemplateApi}

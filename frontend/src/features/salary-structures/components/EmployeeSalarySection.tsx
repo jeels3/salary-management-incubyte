@@ -24,7 +24,6 @@ import {
 import type { SalaryStructure } from "../schemas/salary-structure.schemas";
 
 interface EmployeeSalarySectionProps {
-  token: string;
   employee: Employee;
   structureApi: SalaryStructureApi;
   templateApi: SalaryTemplateApi;
@@ -39,7 +38,6 @@ const categoryLabels: Record<ComponentCategory, string> = {
 };
 
 export function EmployeeSalarySection({
-  token,
   employee,
   structureApi,
   templateApi,
@@ -85,15 +83,12 @@ export function EmployeeSalarySection({
   const asOfInputId = useId();
 
   useEffect(() => {
-    if (!token) {
-      return;
-    }
     let cancelled = false;
     Promise.all([
-      structureApi.listByEmployee(token, employee.id, true),
-      componentApi.listCurrencies(token),
-      templateApi.list(token, { isActive: true }),
-      componentApi.list(token),
+      structureApi.listByEmployee(employee.id, true),
+      componentApi.listCurrencies(),
+      templateApi.list({ isActive: true }),
+      componentApi.list(),
     ]).then(
       ([structureList, currencyList, templateList, componentList]) => {
         if (cancelled) {
@@ -130,7 +125,7 @@ export function EmployeeSalarySection({
     return () => {
       cancelled = true;
     };
-  }, [componentApi, employee.id, onUnauthorized, reloadCount, structureApi, templateApi, token]);
+  }, [componentApi, employee.id, onUnauthorized, reloadCount, structureApi, templateApi]);
 
   const activePeriod = employee.employmentPeriods[employee.employmentPeriods.length - 1];
   const currentPeriodStructures = activePeriod
@@ -244,7 +239,7 @@ export function EmployeeSalarySection({
     }
     setPreviewPending(true);
     try {
-      const result = await templateApi.preview(token, { currencyCode, components: items });
+      const result = await templateApi.preview({ currencyCode, components: items });
       setPreview(result);
     } catch (error) {
       if (error instanceof SalaryTemplateApiError && error.status === 401) {
@@ -274,13 +269,13 @@ export function EmployeeSalarySection({
     setSaving(true);
     try {
       if (isEditing) {
-        await structureApi.update(token, editingStructure.id, {
+        await structureApi.update(editingStructure.id, {
           sourceTemplateId: sourceTemplateId || null,
           currencyCode,
           components: items,
         });
       } else {
-        await structureApi.assign(token, employee.id, {
+        await structureApi.assign(employee.id, {
           sourceTemplateId: sourceTemplateId || null,
           currencyCode,
           effectiveFrom,
@@ -319,7 +314,7 @@ export function EmployeeSalarySection({
     }
     setLookupPending(true);
     try {
-      const found = await structureApi.getApplicable(token, employee.id, asOfDate.trim());
+      const found = await structureApi.getApplicable(employee.id, asOfDate.trim());
       setApplicableResult({ checkedDate: asOfDate.trim(), structure: found });
     } catch (error) {
       if (error instanceof SalaryStructureApiError && error.status === 401) {

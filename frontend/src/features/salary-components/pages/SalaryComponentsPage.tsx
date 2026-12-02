@@ -50,14 +50,12 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
   const calcTypeId = useId();
   const statusId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token) {
+    if (!session) {
       return;
     }
     let cancelled = false;
-    Promise.all([api.listCurrencies(token), api.list(token, appliedFilters)]).then(
+    Promise.all([api.listCurrencies(), api.list(appliedFilters)]).then(
       ([currencyList, componentList]) => {
         if (cancelled) {
           return;
@@ -82,7 +80,7 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, appliedFilters, expireSession, reloadCount, token]);
+  }, [api, appliedFilters, expireSession, reloadCount, session]);
 
   function handleFilterSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,7 +129,6 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
       {formOpen && (
         <SalaryComponentForm
           key={formKey}
-          token={token}
           api={api}
           currencies={currencies}
           editingComponent={editingComponent}

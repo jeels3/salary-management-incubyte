@@ -11,7 +11,8 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const location = useLocation();
   const registering = mode === "register";
   const notice = registrationNoticeSchema.safeParse(location.state);
-  const { api, session, sessionNotice, signIn } = useAuth();
+  const { api, session, isLoading, sessionNotice, signIn } = useAuth();
+  if (isLoading) { return null; }
   if (session) { return <Navigate to="/workspace" replace />; }
 
   return <AuthLayout><section className="auth-card">

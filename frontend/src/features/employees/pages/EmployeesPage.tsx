@@ -54,14 +54,12 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
   const statusId = useId();
   const sortId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token) {
+    if (!session) {
       return;
     }
     let cancelled = false;
-    api.list(token, appliedFilters).then(
+    api.list(appliedFilters).then(
       (data) => {
         if (cancelled) {
           return;
@@ -86,7 +84,7 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, appliedFilters, expireSession, reloadCount, token]);
+  }, [api, appliedFilters, expireSession, reloadCount, session]);
 
   function handleFilterSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -129,7 +127,6 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
 
       {showCreateForm && (
         <CreateEmployeeForm
-          token={token}
           api={api}
           onUnauthorized={expireSession}
           onCancel={() => setShowCreateForm(false)}

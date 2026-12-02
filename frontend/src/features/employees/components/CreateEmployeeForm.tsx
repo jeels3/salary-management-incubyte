@@ -8,7 +8,6 @@ import {
 } from "../schemas/employee.schemas";
 
 interface CreateEmployeeFormProps {
-  token: string;
   api: EmployeeApi;
   onCreated: (employee: Employee) => void;
   onCancel: () => void;
@@ -27,7 +26,6 @@ const initialValues: CreateEmployeeFormInput = {
 };
 
 export function CreateEmployeeForm({
-  token,
   api,
   onCreated,
   onCancel,
@@ -71,7 +69,7 @@ export function CreateEmployeeForm({
 
     setPending(true);
     try {
-      const created = await api.create(token, parsed.data);
+      const created = await api.create(parsed.data);
       setValues(initialValues);
       onCreated(created);
     } catch (error) {

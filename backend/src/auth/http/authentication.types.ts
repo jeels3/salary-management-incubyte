@@ -10,6 +10,7 @@ declare module "fastify" {
   interface FastifyRequest {
     hrAccount: SessionAccount | null;
     sessionToken: string | null;
+    sessionExpiresAt: Date | null;
   }
 }
 

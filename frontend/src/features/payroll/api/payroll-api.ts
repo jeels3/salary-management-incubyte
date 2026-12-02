@@ -62,16 +62,17 @@ export interface PayrollFilters {
 }
 
 export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, token: string, schema: z.ZodType<T>, init: RequestInit = {}) {
+  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
     let response: Response;
     try {
       response = await fetchRequest(url, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
-          Authorization: `Bearer ${token}`,
           ...init.headers,
         },
+        cache: "no-store",
+        credentials: "same-origin",
       });
     } catch {
       throw new PayrollApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please try again.");
@@ -81,7 +82,7 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
   }
 
   return {
-    async list(token: string, filters: PayrollFilters = {}) {
+    async list(filters: PayrollFilters = {}) {
       const params = new URLSearchParams();
       if (filters.periodYear !== undefined) {
         params.set("periodYear", String(filters.periodYear));
@@ -102,37 +103,35 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
         params.set("pageSize", String(filters.pageSize));
       }
       const qs = params.toString();
-      const body = await request(`/api/payroll${qs ? `?${qs}` : ""}`, token, listPayrollResponseSchema);
+      const body = await request(`/api/payroll${qs ? `?${qs}` : ""}`, listPayrollResponseSchema);
       return body.data;
     },
 
-    async getById(token: string, id: string) {
-      const body = await request(`/api/payroll/${encodeURIComponent(id)}`, token, payrollRecordResponseSchema);
+    async getById(id: string) {
+      const body = await request(`/api/payroll/${encodeURIComponent(id)}`, payrollRecordResponseSchema);
       return body.data;
     },
 
-    async generate(token: string, input: { periodYear: number; periodMonth: number; paydayDay: number }) {
-      const body = await request("/api/payroll/generate", token, generatePayrollResponseSchema, {
+    async generate(input: { periodYear: number; periodMonth: number; paydayDay: number }) {
+      const body = await request("/api/payroll/generate", generatePayrollResponseSchema, {
         method: "POST",
         body: JSON.stringify(input),
       });
       return body.data;
     },
 
-    async recalculate(token: string, id: string) {
+    async recalculate(id: string) {
       const body = await request(
         `/api/payroll/${encodeURIComponent(id)}/recalculate`,
-        token,
         payrollRecordResponseSchema,
         { method: "POST" },
       );
       return body.data;
     },
 
-    async updatePayday(token: string, id: string, paydayDay: number) {
+    async updatePayday(id: string, paydayDay: number) {
       const body = await request(
         `/api/payroll/${encodeURIComponent(id)}`,
-        token,
         payrollRecordResponseSchema,
         {
           method: "PATCH",
@@ -142,18 +141,17 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
       return body.data;
     },
 
-    async finalize(token: string, id: string) {
+    async finalize(id: string) {
       const body = await request(
         `/api/payroll/${encodeURIComponent(id)}/finalize`,
-        token,
         payrollRecordResponseSchema,
         { method: "POST" },
       );
       return body.data;
     },
 
-    async finalizePeriod(token: string, input: { periodYear: number; periodMonth: number }) {
-      const body = await request("/api/payroll/finalize", token, bulkFinalizeResponseSchema, {
+    async finalizePeriod(input: { periodYear: number; periodMonth: number }) {
+      const body = await request("/api/payroll/finalize", bulkFinalizeResponseSchema, {
         method: "POST",
         body: JSON.stringify(input),
       });

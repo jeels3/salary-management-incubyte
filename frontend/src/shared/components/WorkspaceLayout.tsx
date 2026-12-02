@@ -6,9 +6,13 @@ import { useAuth } from "../../features/auth/state/auth-context";
 import { Brand } from "./Brand";
 
 export function WorkspaceLayout({ children }: { children: ReactNode }) {
-  const { session, signOut } = useAuth();
+  const { session, isLoading, signOut } = useAuth();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+
+  if (isLoading) {
+    return null;
+  }
 
   if (!session) {
     return <Navigate to="/login" replace />;

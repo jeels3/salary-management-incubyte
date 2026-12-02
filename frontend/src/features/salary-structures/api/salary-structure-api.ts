@@ -62,18 +62,17 @@ export function salaryStructureErrorMessage(error: unknown): string {
 }
 
 export function createSalaryStructureApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, token: string, schema: z.ZodType<T>, init: RequestInit = {}) {
+  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
     let response: Response;
     try {
       response = await fetchRequest(url, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
-          Authorization: `Bearer ${token}`,
           ...init.headers,
         },
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
       });
     } catch {
       throw new SalaryStructureApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
@@ -87,22 +86,20 @@ export function createSalaryStructureApi(fetchRequest: typeof fetch = fetch) {
   }
 
   return {
-    async listByEmployee(token: string, employeeId: string, includeInvalidated = true) {
+    async listByEmployee(employeeId: string, includeInvalidated = true) {
       const qs = includeInvalidated ? "?includeInvalidated=true" : "";
-      return (await request(`/api/employees/${employeeId}/salary-structures${qs}`, token, salaryStructureListResponseSchema)).data;
+      return (await request(`/api/employees/${employeeId}/salary-structures${qs}`, salaryStructureListResponseSchema)).data;
     },
-    async getApplicable(token: string, employeeId: string, asOf?: string) {
+    async getApplicable(employeeId: string, asOf?: string) {
       const qs = asOf ? `?asOf=${encodeURIComponent(asOf)}` : "";
       return (
         await request(
           `/api/employees/${employeeId}/salary-structures/applicable${qs}`,
-          token,
           nullableSalaryStructureResponseSchema,
         )
       ).data;
     },
     async assign(
-      token: string,
       employeeId: string,
       input: {
         sourceTemplateId: string | null;
@@ -112,7 +109,7 @@ export function createSalaryStructureApi(fetchRequest: typeof fetch = fetch) {
       },
     ) {
       return (
-        await request(`/api/employees/${employeeId}/salary-structures`, token, salaryStructureResponseSchema, {
+        await request(`/api/employees/${employeeId}/salary-structures`, salaryStructureResponseSchema, {
           method: "POST",
           body: JSON.stringify({
             sourceTemplateId: input.sourceTemplateId,
@@ -128,7 +125,6 @@ export function createSalaryStructureApi(fetchRequest: typeof fetch = fetch) {
       ).data;
     },
     async update(
-      token: string,
       structureId: string,
       input: {
         sourceTemplateId: string | null;
@@ -137,7 +133,7 @@ export function createSalaryStructureApi(fetchRequest: typeof fetch = fetch) {
       },
     ) {
       return (
-        await request(`/api/salary-structures/${structureId}`, token, salaryStructureResponseSchema, {
+        await request(`/api/salary-structures/${structureId}`, salaryStructureResponseSchema, {
           method: "PATCH",
           body: JSON.stringify({
             sourceTemplateId: input.sourceTemplateId,

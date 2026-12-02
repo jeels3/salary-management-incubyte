@@ -75,14 +75,12 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
   const filterStatusId = useId();
   const filterSearchId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token) {
+    if (!session) {
       return;
     }
     let cancelled = false;
-    api.list(token, appliedFilters).then(
+    api.list(appliedFilters).then(
       (result) => {
         if (cancelled) {
           return;
@@ -106,11 +104,11 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, appliedFilters, expireSession, reloadCount, token]);
+  }, [api, appliedFilters, expireSession, reloadCount, session]);
 
   async function handleGenerate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token) {
+    if (!session) {
       return;
     }
     setGenerateError("");
@@ -127,7 +125,7 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
 
     setGenerating(true);
     try {
-      const result = await api.generate(token, parsed.data);
+      const result = await api.generate(parsed.data);
       setGenerateStatus(
         `Payroll run complete (Payday ${result.paydayDate}): created ${result.createdCount}, recalculated ${result.recalculatedCount}, skipped ${result.skippedCount}.`,
       );
@@ -167,14 +165,14 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
   }
 
   async function handleRecalculate(id: string) {
-    if (!token) {
+    if (!session) {
       return;
     }
     setActionError("");
     setActionStatus("");
     setBusyRecordId(id);
     try {
-      const updated = await api.recalculate(token, id);
+      const updated = await api.recalculate(id);
       setActionStatus(`Recalculated draft for ${updated.employeeNameSnapshot}.`);
       setReloadCount((c) => c + 1);
     } catch (error) {
@@ -189,14 +187,14 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
   }
 
   async function handleFinalize(id: string) {
-    if (!token) {
+    if (!session) {
       return;
     }
     setActionError("");
     setActionStatus("");
     setBusyRecordId(id);
     try {
-      const finalized = await api.finalize(token, id);
+      const finalized = await api.finalize(id);
       setActionStatus(`Finalized payroll for ${finalized.employeeNameSnapshot}.`);
       setReloadCount((c) => c + 1);
     } catch (error) {
@@ -211,14 +209,14 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
   }
 
   async function handleBulkFinalize() {
-    if (!token || !appliedFilters.periodYear || !appliedFilters.periodMonth) {
+    if (!session || !appliedFilters.periodYear || !appliedFilters.periodMonth) {
       return;
     }
     setActionError("");
     setActionStatus("");
     setBulkFinalizing(true);
     try {
-      const result = await api.finalizePeriod(token, {
+      const result = await api.finalizePeriod({
         periodYear: appliedFilters.periodYear,
         periodMonth: appliedFilters.periodMonth,
       });

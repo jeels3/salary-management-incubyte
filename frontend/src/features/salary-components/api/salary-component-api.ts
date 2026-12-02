@@ -90,18 +90,17 @@ function buildFilterQueryString(filters: SalaryComponentFilters): string {
 }
 
 export function createSalaryComponentApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, token: string, schema: z.ZodType<T>, init: RequestInit = {}) {
+  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
     let response: Response;
     try {
       response = await fetchRequest(url, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
-          Authorization: `Bearer ${token}`,
           ...init.headers,
         },
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
       });
     } catch {
       throw new SalaryComponentApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
@@ -115,24 +114,24 @@ export function createSalaryComponentApi(fetchRequest: typeof fetch = fetch) {
   }
 
   return {
-    async listCurrencies(token: string) {
-      return (await request("/api/currencies", token, currencyListResponseSchema)).data;
+    async listCurrencies() {
+      return (await request("/api/currencies", currencyListResponseSchema)).data;
     },
-    async list(token: string, filters: SalaryComponentFilters = {}) {
+    async list(filters: SalaryComponentFilters = {}) {
       const qs = buildFilterQueryString(filters);
-      return (await request(`/api/salary-components${qs}`, token, salaryComponentListResponseSchema)).data;
+      return (await request(`/api/salary-components${qs}`, salaryComponentListResponseSchema)).data;
     },
-    async create(token: string, values: SalaryComponentFormValues) {
+    async create(values: SalaryComponentFormValues) {
       return (
-        await request("/api/salary-components", token, salaryComponentResponseSchema, {
+        await request("/api/salary-components", salaryComponentResponseSchema, {
           method: "POST",
           body: JSON.stringify(toPayload(values)),
         })
       ).data;
     },
-    async update(token: string, id: string, values: SalaryComponentFormValues) {
+    async update(id: string, values: SalaryComponentFormValues) {
       return (
-        await request(`/api/salary-components/${id}`, token, salaryComponentResponseSchema, {
+        await request(`/api/salary-components/${id}`, salaryComponentResponseSchema, {
           method: "PATCH",
           body: JSON.stringify(toPayload(values)),
         })

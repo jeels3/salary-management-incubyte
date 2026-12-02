@@ -68,14 +68,12 @@ export function FxRatesPage({ api }: { api: FxApi }) {
   const convertAmountId = useId();
   const convertDateId = useId();
 
-  const token = session?.token ?? "";
-
   useEffect(() => {
-    if (!token) {
+    if (!session) {
       return;
     }
     let cancelled = false;
-    Promise.all([api.listCurrencies(token, true), api.listFxRates(token)]).then(
+    Promise.all([api.listCurrencies(true), api.listFxRates()]).then(
       ([currencyList, rateList]) => {
         if (cancelled) {
           return;
@@ -112,14 +110,14 @@ export function FxRatesPage({ api }: { api: FxApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, expireSession, reloadCount, token]);
+  }, [api, expireSession, reloadCount, session]);
 
   const activeCurrencies = currencies.filter((currency) => currency.isActive);
   const activeNonUsdCurrencies = activeCurrencies.filter((currency) => currency.code !== "USD");
 
   async function handleCreateCurrency(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token) {
+    if (!session) {
       return;
     }
     setCurrencyError("");
@@ -137,7 +135,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
     setCurrencySubmitting(true);
     try {
-      const created = await api.createCurrency(token, parsed.data);
+      const created = await api.createCurrency(parsed.data);
       setCurrencyCode("");
       setCurrencyName("");
       setDecimalPrecision("2");
@@ -156,14 +154,14 @@ export function FxRatesPage({ api }: { api: FxApi }) {
   }
 
   async function handleToggleCurrency(currency: Currency) {
-    if (!token || currency.code === "USD") {
+    if (!session || currency.code === "USD") {
       return;
     }
     setCurrencyError("");
     setCurrencySuccess("");
     setTogglingCode(currency.code);
     try {
-      const updated = await api.updateCurrency(token, currency.code, {
+      const updated = await api.updateCurrency(currency.code, {
         isActive: !currency.isActive,
       });
       setCurrencySuccess(
@@ -183,7 +181,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
   async function handleCreateRate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token) {
+    if (!session) {
       return;
     }
     setRateError("");
@@ -200,7 +198,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
     setRateSubmitting(true);
     try {
-      const created = await api.createFxRate(token, parsed.data);
+      const created = await api.createFxRate(parsed.data);
       setRatePerUsd("");
       setRateSuccess(
         `Saved FX rate 1 USD = ${created.ratePerUsd} ${created.currencyCode} effective ${created.effectiveDate}.`,
@@ -219,7 +217,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
   async function handleConvert(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token) {
+    if (!session) {
       return;
     }
     setConvertError("");
@@ -235,7 +233,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
     setConverting(true);
     try {
-      const result = await api.convertToUsd(token, parsed.data);
+      const result = await api.convertToUsd(parsed.data);
       setConvertResult({
         currencyCode: parsed.data.currencyCode.toUpperCase(),
         amount: parsed.data.amount,

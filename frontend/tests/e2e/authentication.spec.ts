@@ -51,6 +51,15 @@ test("register, sign in, refresh protection and sign out through the real API", 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/workspace$/);
   await page.reload();
+  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page.getByText(email)).toBeVisible();
+  expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })))
+    .toEqual({ local: 0, session: 0 });
+  const reloadLogoutResponse = page.waitForResponse((response) => response.url().endsWith("/api/auth/logout"));
+  await page.getByRole("button", { name: "Sign out" }).click();
+  expect((await reloadLogoutResponse).status()).toBe(204);
+  await expect(page).toHaveURL(/\/login$/);
+  await page.reload();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole("link", { name: "Create an account" }).click();
   await page.getByLabel("Email address").fill(email);

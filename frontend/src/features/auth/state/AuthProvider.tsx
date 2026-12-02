@@ -8,7 +8,29 @@ import { AuthApiError } from "../api/auth-error";
 
 export function AuthProvider({ api, children }: { api: AuthApi; children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [sessionNotice, setSessionNotice] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getSession().then(
+      (restoredSession) => {
+        if (cancelled) { return; }
+        if (Date.parse(restoredSession.expiresAt) > Date.now()) {
+          setSession(restoredSession);
+        }
+        setIsLoading(false);
+      },
+      () => {
+        if (cancelled) { return; }
+        setSession(null);
+        setIsLoading(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (!session) { return; }
@@ -35,19 +57,19 @@ export function AuthProvider({ api, children }: { api: AuthApi; children: ReactN
   }, [session]);
 
   async function signIn(credentials: Credentials) {
-    const createdSession = await api.login(credentials);
-    const account = await api.getAccount(createdSession.token);
-    if (Date.parse(createdSession.expiresAt) <= Date.now()) {
+    await api.login(credentials);
+    const verifiedSession = await api.getSession();
+    if (Date.parse(verifiedSession.expiresAt) <= Date.now()) {
       throw new AuthApiError(401, "Your session has expired. Please sign in again.");
     }
     setSessionNotice("");
-    setSession({ ...createdSession, account });
+    setSession(verifiedSession);
   }
 
   async function signOut() {
     if (!session) { return; }
     try {
-      await api.logout(session.token);
+      await api.logout();
     } catch (error) {
       if (!(error instanceof AuthApiError) || error.status !== 401) { throw error; }
     }
@@ -61,7 +83,7 @@ export function AuthProvider({ api, children }: { api: AuthApi; children: ReactN
   }
 
   return (
-    <AuthContext.Provider value={{ api, session, sessionNotice, signIn, signOut, expireSession }}>
+    <AuthContext.Provider value={{ api, session, isLoading, sessionNotice, signIn, signOut, expireSession }}>
       {children}
     </AuthContext.Provider>
   );

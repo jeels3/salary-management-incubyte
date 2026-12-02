@@ -84,18 +84,17 @@ function toComponentsPayload(items: SalaryTemplateDraftItem[]) {
 }
 
 export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, token: string, schema: z.ZodType<T>, init: RequestInit = {}) {
+  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
     let response: Response;
     try {
       response = await fetchRequest(url, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
-          Authorization: `Bearer ${token}`,
           ...init.headers,
         },
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
       });
     } catch {
       throw new SalaryTemplateApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
@@ -109,12 +108,11 @@ export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
   }
 
   return {
-    async list(token: string, filters: SalaryTemplateFilters = {}) {
+    async list(filters: SalaryTemplateFilters = {}) {
       const qs = buildFilterQueryString(filters);
-      return (await request(`/api/salary-templates${qs}`, token, salaryTemplateListResponseSchema)).data;
+      return (await request(`/api/salary-templates${qs}`, salaryTemplateListResponseSchema)).data;
     },
     async create(
-      token: string,
       input: {
         name: string;
         description: string;
@@ -124,7 +122,7 @@ export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
       },
     ) {
       return (
-        await request("/api/salary-templates", token, salaryTemplateResponseSchema, {
+        await request("/api/salary-templates", salaryTemplateResponseSchema, {
           method: "POST",
           body: JSON.stringify({
             name: input.name.trim(),
@@ -137,7 +135,6 @@ export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
       ).data;
     },
     async update(
-      token: string,
       id: string,
       input: {
         name: string;
@@ -148,7 +145,7 @@ export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
       },
     ) {
       return (
-        await request(`/api/salary-templates/${id}`, token, salaryTemplateResponseSchema, {
+        await request(`/api/salary-templates/${id}`, salaryTemplateResponseSchema, {
           method: "PATCH",
           body: JSON.stringify({
             name: input.name.trim(),
@@ -161,14 +158,13 @@ export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
       ).data;
     },
     async preview(
-      token: string,
       input: {
         currencyCode: string;
         components: SalaryTemplateDraftItem[];
       },
     ) {
       return (
-        await request("/api/salary-templates/preview", token, salaryCalculationResponseSchema, {
+        await request("/api/salary-templates/preview", salaryCalculationResponseSchema, {
           method: "POST",
           body: JSON.stringify({
             currencyCode: input.currencyCode,

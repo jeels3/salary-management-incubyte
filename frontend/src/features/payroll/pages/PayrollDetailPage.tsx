@@ -20,14 +20,13 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   const [busy, setBusy] = useState(false);
 
   const paydayId = useId();
-  const token = session?.token ?? "";
 
   useEffect(() => {
-    if (!token || !id) {
+    if (!session || !id) {
       return;
     }
     let cancelled = false;
-    api.getById(token, id).then(
+    api.getById(id).then(
       (loaded) => {
         if (cancelled) {
           return;
@@ -52,11 +51,11 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, expireSession, id, token]);
+  }, [api, expireSession, id, session]);
 
   async function handleUpdatePayday(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token || !record || record.status === "FINALIZED") {
+    if (!session || !record || record.status === "FINALIZED") {
       return;
     }
     setErrorMessage("");
@@ -68,7 +67,7 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     }
     setBusy(true);
     try {
-      const updated = await api.updatePayday(token, record.id, parsed.data.paydayDay);
+      const updated = await api.updatePayday(record.id, parsed.data.paydayDay);
       setRecord(updated);
       setStatusMessage(`Updated payday to ${updated.paydayDate}.`);
     } catch (error) {
@@ -83,14 +82,14 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   }
 
   async function handleRecalculate() {
-    if (!token || !record || record.status === "FINALIZED") {
+    if (!session || !record || record.status === "FINALIZED") {
       return;
     }
     setErrorMessage("");
     setStatusMessage("");
     setBusy(true);
     try {
-      const updated = await api.recalculate(token, record.id);
+      const updated = await api.recalculate(record.id);
       setRecord(updated);
       setStatusMessage("Draft payroll recalculated from the active salary structure.");
     } catch (error) {
@@ -105,14 +104,14 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   }
 
   async function handleFinalize() {
-    if (!token || !record || record.status === "FINALIZED") {
+    if (!session || !record || record.status === "FINALIZED") {
       return;
     }
     setErrorMessage("");
     setStatusMessage("");
     setBusy(true);
     try {
-      const finalized = await api.finalize(token, record.id);
+      const finalized = await api.finalize(record.id);
       setRecord(finalized);
       setStatusMessage("Payroll record finalized and locked.");
     } catch (error) {

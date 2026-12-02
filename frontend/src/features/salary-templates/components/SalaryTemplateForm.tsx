@@ -16,7 +16,6 @@ import type {
 } from "../schemas/salary-template.schemas";
 
 interface SalaryTemplateFormProps {
-  token: string;
   api: SalaryTemplateApi;
   currencies: Currency[];
   catalogComponents: SalaryComponent[];
@@ -33,7 +32,6 @@ const categoryLabels: Record<ComponentCategory, string> = {
 };
 
 export function SalaryTemplateForm({
-  token,
   api,
   currencies,
   catalogComponents,
@@ -119,7 +117,7 @@ export function SalaryTemplateForm({
     }
     setPreviewPending(true);
     try {
-      const result = await api.preview(token, { currencyCode, components: items });
+      const result = await api.preview({ currencyCode, components: items });
       setPreview(result);
     } catch (error) {
       if (error instanceof SalaryTemplateApiError && error.status === 401) {
@@ -148,14 +146,14 @@ export function SalaryTemplateForm({
     setPending(true);
     try {
       const saved = isEditing
-        ? await api.update(token, editingTemplate.id, {
+        ? await api.update(editingTemplate.id, {
             name,
             description,
             currencyCode,
             isActive,
             components: items,
           })
-        : await api.create(token, {
+        : await api.create({
             name,
             description,
             currencyCode,

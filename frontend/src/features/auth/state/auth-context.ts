@@ -5,6 +5,7 @@ import type { AuthSession, Credentials } from "../schemas/auth.schemas";
 export interface AuthContextValue {
   api: AuthApi;
   session: AuthSession | null;
+  isLoading: boolean;
   sessionNotice: string;
   signIn(credentials: Credentials): Promise<void>;
   signOut(): Promise<void>;
