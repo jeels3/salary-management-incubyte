@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { selectDropdownOption } from "./support/select";
 
 test("view salary analytics end-to-end: protect, normalize mixed currencies to USD, switch metrics, filter, and handle empty state", async ({ page }, testInfo) => {
   const suffix = randomUUID().slice(0, 6).toUpperCase();
@@ -128,14 +129,14 @@ test("view salary analytics end-to-end: protect, normalize mixed currencies to U
   await expect(page.getByRole("heading", { name: "Salary analytics" })).toBeVisible();
 
   const filterSection = page.getByRole("region", { name: "Analytics filters" });
-  await filterSection.getByLabel("Country").selectOption(uniqueCountry);
+  await selectDropdownOption(page, filterSection, "Country", uniqueCountry);
   await filterSection.getByRole("button", { name: "Apply filters" }).click();
 
   const summarySection = page.getByRole("region", { name: "Compensation summary" });
   await expect(summarySection).toContainText("4000.00 USD");
   await expect(summarySection).toContainText("2000.00 USD");
 
-  await filterSection.getByLabel("Reporting metric").selectOption("net");
+  await selectDropdownOption(page, filterSection, "Reporting metric", "Net");
   await filterSection.getByRole("button", { name: "Apply filters" }).click();
   await expect(summarySection).toContainText("4000.00 USD");
 

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import { EmployeeApiError, employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
@@ -115,10 +116,10 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
           className="primary-button inline-button"
           onClick={() => {
             setStatusMessage("");
-            setShowCreateForm((current) => !current);
+            setShowCreateForm(true);
           }}
         >
-          {showCreateForm ? "Close form" : "Add employee"}
+          Add employee
         </button>
       </div>
 
@@ -177,58 +178,61 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
 
           <div className="field">
             <label htmlFor={typeId}>Employment type</label>
-            <select
+            <Select
               id={typeId}
               value={draftFilters.employmentType ?? ""}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  employmentType: event.target.value ? (event.target.value as EmploymentType) : undefined,
+                  employmentType: nextValue ? (nextValue as EmploymentType) : undefined,
                 }))
               }
-            >
-              <option value="">All types</option>
-              <option value="FULL_TIME">Full-time</option>
-              <option value="PART_TIME">Part-time</option>
-              <option value="CONTRACT">Contract</option>
-            </select>
+              options={[
+                { value: "", label: "All types" },
+                { value: "FULL_TIME", label: "Full-time" },
+                { value: "PART_TIME", label: "Part-time" },
+                { value: "CONTRACT", label: "Contract" },
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={statusId}>Status</label>
-            <select
+            <Select
               id={statusId}
               value={draftFilters.status ?? ""}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  status: event.target.value ? (event.target.value as EmployeeStatus) : undefined,
+                  status: nextValue ? (nextValue as EmployeeStatus) : undefined,
                 }))
               }
-            >
-              <option value="">All statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
+              options={[
+                { value: "", label: "All statuses" },
+                { value: "ACTIVE", label: "Active" },
+                { value: "INACTIVE", label: "Inactive" },
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={sortId}>Sort by</label>
-            <select
+            <Select
               id={sortId}
               value={sortValue}
-              onChange={(event) => {
-                const [sortBy, sortOrder] = event.target.value.split(":") as [EmployeeSortBy, SortOrder];
+              onChange={(nextValue) => {
+                const [sortBy, sortOrder] = nextValue.split(":") as [EmployeeSortBy, SortOrder];
                 setDraftFilters((c) => ({ ...c, sortBy, sortOrder }));
               }}
-            >
-              <option value="createdAt:desc">Newest first</option>
-              <option value="fullName:asc">Name (A–Z)</option>
-              <option value="fullName:desc">Name (Z–A)</option>
-              <option value="employeeCode:asc">Employee ID (A–Z)</option>
-              <option value="country:asc">Country (A–Z)</option>
-              <option value="department:asc">Department (A–Z)</option>
-            </select>
+              options={[
+                { value: "createdAt:desc", label: "Newest first" },
+                { value: "fullName:asc", label: "Name (A–Z)" },
+                { value: "fullName:desc", label: "Name (Z–A)" },
+                { value: "employeeCode:asc", label: "Employee ID (A–Z)" },
+                { value: "country:asc", label: "Country (A–Z)" },
+                { value: "department:asc", label: "Department (A–Z)" },
+              ]}
+            />
           </div>
 
           <div className="filter-actions">

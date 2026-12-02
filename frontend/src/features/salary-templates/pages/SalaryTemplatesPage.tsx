@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
@@ -115,15 +116,11 @@ export function SalaryTemplatesPage({
           className="primary-button inline-button"
           onClick={() => {
             setStatusMessage("");
-            if (formOpen && editingTemplate === null) {
-              setFormOpen(false);
-            } else {
-              setEditingTemplate(null);
-              setFormOpen(true);
-            }
+            setEditingTemplate(null);
+            setFormOpen(true);
           }}
         >
-          {formOpen && editingTemplate === null ? "Close form" : "Add template"}
+          Add template
         </button>
       </div>
 
@@ -171,41 +168,42 @@ export function SalaryTemplatesPage({
 
           <div className="field">
             <label htmlFor={currencyId}>Currency</label>
-            <select
+            <Select
               id={currencyId}
               value={draftFilters.currencyCode ?? ""}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  currencyCode: event.target.value || undefined,
+                  currencyCode: nextValue || undefined,
                 }))
               }
-            >
-              <option value="">All currencies</option>
-              {currencies.map((currency) => (
-                <option key={currency.code} value={currency.code}>
-                  {currency.code}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "All currencies" },
+                ...currencies.map((currency) => ({
+                  value: currency.code,
+                  label: currency.code,
+                })),
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={statusId}>Status</label>
-            <select
+            <Select
               id={statusId}
               value={draftFilters.isActive === undefined ? "" : String(draftFilters.isActive)}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  isActive: event.target.value === "" ? undefined : event.target.value === "true",
+                  isActive: nextValue === "" ? undefined : nextValue === "true",
                 }))
               }
-            >
-              <option value="">All statuses</option>
-              <option value="true">Active</option>
-              <option value="false">Inactive</option>
-            </select>
+              options={[
+                { value: "", label: "All statuses" },
+                { value: "true", label: "Active" },
+                { value: "false", label: "Inactive" },
+              ]}
+            />
           </div>
 
           <div className="filter-actions">

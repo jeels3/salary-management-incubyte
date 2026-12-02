@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
@@ -287,16 +288,17 @@ export function EmployeeDetailPage({
 
                   <div className="field">
                     <label htmlFor={typeId}>Employment type</label>
-                    <select
+                    <Select
                       id={typeId}
                       value={formValues.employmentType}
                       disabled={saving}
-                      onChange={(event) => updateField("employmentType", event.target.value as EmploymentType)}
-                    >
-                      <option value="FULL_TIME">Full-time</option>
-                      <option value="PART_TIME">Part-time</option>
-                      <option value="CONTRACT">Contract</option>
-                    </select>
+                      onChange={(nextValue) => updateField("employmentType", nextValue as EmploymentType)}
+                      options={[
+                        { value: "FULL_TIME", label: "Full-time" },
+                        { value: "PART_TIME", label: "Part-time" },
+                        { value: "CONTRACT", label: "Contract" },
+                      ]}
+                    />
                   </div>
                 </div>
                 <div className="form-actions">

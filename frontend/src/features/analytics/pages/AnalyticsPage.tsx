@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import {
@@ -175,93 +176,93 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
           <div className="filter-grid">
             <div className="field">
               <label htmlFor={metricId}>Reporting metric</label>
-              <select
+              <Select
                 id={metricId}
                 value={draftMetric}
-                onChange={(event) => setDraftMetric(event.target.value as AnalyticsMetric)}
-              >
-                <option value="gross">Gross (default)</option>
-                <option value="net">Net</option>
-                <option value="ctc">CTC</option>
-              </select>
+                onChange={(nextValue) => setDraftMetric(nextValue as AnalyticsMetric)}
+                options={[
+                  { value: "gross", label: "Gross (default)" },
+                  { value: "net", label: "Net" },
+                  { value: "ctc", label: "CTC" },
+                ]}
+              />
             </div>
 
             <div className="field">
               <label htmlFor={periodId}>Period</label>
-              <select
+              <Select
                 id={periodId}
                 value={draftPeriod}
-                onChange={(event) => setDraftPeriod(event.target.value)}
-              >
-                <option value="">All finalized periods</option>
-                {report?.filterOptions.periods.map((period) => {
-                  const key = formatPeriodValue(period.periodYear, period.periodMonth);
-                  return (
-                    <option key={key} value={key}>
-                      {key}
-                    </option>
-                  );
-                })}
-              </select>
+                onChange={(nextValue) => setDraftPeriod(nextValue)}
+                options={[
+                  { value: "", label: "All finalized periods" },
+                  ...(report?.filterOptions.periods.map((period) => {
+                    const key = formatPeriodValue(period.periodYear, period.periodMonth);
+                    return { value: key, label: key };
+                  }) ?? []),
+                ]}
+              />
             </div>
 
             <div className="field">
               <label htmlFor={countryId}>Country</label>
-              <select
+              <Select
                 id={countryId}
                 value={draftCountry}
-                onChange={(event) => setDraftCountry(event.target.value)}
-              >
-                <option value="">All countries</option>
-                {report?.filterOptions.countries.map((country) => (
-                  <option key={country} value={country}>
-                    {country}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextValue) => setDraftCountry(nextValue)}
+                options={[
+                  { value: "", label: "All countries" },
+                  ...(report?.filterOptions.countries.map((country) => ({
+                    value: country,
+                    label: country,
+                  })) ?? []),
+                ]}
+              />
             </div>
 
             <div className="field">
               <label htmlFor={departmentId}>Department</label>
-              <select
+              <Select
                 id={departmentId}
                 value={draftDepartment}
-                onChange={(event) => setDraftDepartment(event.target.value)}
-              >
-                <option value="">All departments</option>
-                {report?.filterOptions.departments.map((department) => (
-                  <option key={department} value={department}>
-                    {department}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextValue) => setDraftDepartment(nextValue)}
+                options={[
+                  { value: "", label: "All departments" },
+                  ...(report?.filterOptions.departments.map((department) => ({
+                    value: department,
+                    label: department,
+                  })) ?? []),
+                ]}
+              />
             </div>
 
             <div className="field">
               <label htmlFor={employmentTypeId}>Employment type</label>
-              <select
+              <Select
                 id={employmentTypeId}
                 value={draftEmploymentType}
-                onChange={(event) => setDraftEmploymentType(event.target.value)}
-              >
-                <option value="">All types</option>
-                <option value="FULL_TIME">Full time</option>
-                <option value="PART_TIME">Part time</option>
-                <option value="CONTRACT">Contract</option>
-              </select>
+                onChange={(nextValue) => setDraftEmploymentType(nextValue)}
+                options={[
+                  { value: "", label: "All types" },
+                  { value: "FULL_TIME", label: "Full time" },
+                  { value: "PART_TIME", label: "Part time" },
+                  { value: "CONTRACT", label: "Contract" },
+                ]}
+              />
             </div>
 
             <div className="field">
               <label htmlFor={employeeStatusId}>Employee status</label>
-              <select
+              <Select
                 id={employeeStatusId}
                 value={draftEmployeeStatus}
-                onChange={(event) => setDraftEmployeeStatus(event.target.value)}
-              >
-                <option value="">All statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
+                onChange={(nextValue) => setDraftEmployeeStatus(nextValue)}
+                options={[
+                  { value: "", label: "All statuses" },
+                  { value: "ACTIVE", label: "Active" },
+                  { value: "INACTIVE", label: "Inactive" },
+                ]}
+              />
             </div>
 
             <div className="field">

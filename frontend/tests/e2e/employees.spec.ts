@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { selectDropdownOption } from "./support/select";
 
 test("manage employees end-to-end: protect, create, duplicate error, search/filter, edit, deactivate and reactivate", async ({ page }, testInfo) => {
   const suffix = randomUUID().slice(0, 8).toUpperCase();
@@ -33,41 +34,56 @@ test("manage employees end-to-end: protect, create, duplicate error, search/filt
   const directorySection = page.getByRole("region", { name: "Employee directory" });
 
   await page.getByRole("button", { name: "Add employee" }).click();
-  const createSection = page.getByRole("region", { name: "Add employee" });
-  await createSection.getByLabel("Employee ID").fill(code1);
-  await createSection.getByLabel("Email address").fill(email1);
-  await createSection.getByLabel("Full name").fill("Anita Sharma");
-  await createSection.getByLabel("Country").fill("India");
-  await createSection.getByLabel("Department").fill("Engineering");
-  await createSection.getByLabel("Job title").fill("Backend Engineer");
-  await createSection.getByLabel("Employment type").selectOption("FULL_TIME");
-  await createSection.getByLabel("Joining date").fill("2026-01-15");
-  await createSection.getByRole("button", { name: "Create employee" }).click();
+  const createDialog = page.getByRole("dialog", { name: "Add employee" });
+  await expect(createDialog).toBeVisible();
+  await expect(createDialog).toHaveAttribute("aria-modal", "true");
+  await page.keyboard.press("Escape");
+  await expect(createDialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add employee" }).click();
+  await expect(createDialog).toBeVisible();
+  await createDialog.getByRole("combobox", { name: "Employment type" }).click();
+  await expect(page.getByRole("listbox", { name: "Employment type" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox", { name: "Employment type" })).toHaveCount(0);
+  await expect(createDialog).toBeVisible();
+  await createDialog.getByLabel("Employee ID").fill(code1);
+  await createDialog.getByLabel("Email address").fill(email1);
+  await createDialog.getByLabel("Full name").fill("Anita Sharma");
+  await createDialog.getByLabel("Country").fill("India");
+  await createDialog.getByLabel("Department").fill("Engineering");
+  await createDialog.getByLabel("Job title").fill("Backend Engineer");
+  await selectDropdownOption(page, createDialog, "Employment type", "Full-time");
+  await createDialog.getByLabel("Joining date").fill("2026-01-15");
+  await createDialog.getByRole("button", { name: "Create employee" }).click();
+  await expect(createDialog).toHaveCount(0);
 
   const row1 = directorySection.getByRole("row", { name: new RegExp(code1) });
   await expect(row1).toBeVisible();
 
   await page.getByRole("button", { name: "Add employee" }).click();
-  await createSection.getByLabel("Employee ID").fill(code1);
-  await createSection.getByLabel("Email address").fill(`dup-${email1}`);
-  await createSection.getByLabel("Full name").fill("Duplicate Code");
-  await createSection.getByLabel("Country").fill("India");
-  await createSection.getByLabel("Department").fill("Engineering");
-  await createSection.getByLabel("Job title").fill("Engineer");
-  await createSection.getByLabel("Employment type").selectOption("FULL_TIME");
-  await createSection.getByLabel("Joining date").fill("2026-02-01");
-  await createSection.getByRole("button", { name: "Create employee" }).click();
-  await expect(createSection.getByRole("alert")).toContainText("employee ID already exists");
+  await expect(createDialog).toBeVisible();
+  await createDialog.getByLabel("Employee ID").fill(code1);
+  await createDialog.getByLabel("Email address").fill(`dup-${email1}`);
+  await createDialog.getByLabel("Full name").fill("Duplicate Code");
+  await createDialog.getByLabel("Country").fill("India");
+  await createDialog.getByLabel("Department").fill("Engineering");
+  await createDialog.getByLabel("Job title").fill("Engineer");
+  await selectDropdownOption(page, createDialog, "Employment type", "Full-time");
+  await createDialog.getByLabel("Joining date").fill("2026-02-01");
+  await createDialog.getByRole("button", { name: "Create employee" }).click();
+  await expect(createDialog.getByRole("alert")).toContainText("employee ID already exists");
 
-  await createSection.getByLabel("Employee ID").fill(code2);
-  await createSection.getByLabel("Email address").fill(email2);
-  await createSection.getByLabel("Full name").fill("Ben Carter");
-  await createSection.getByLabel("Country").fill("USA");
-  await createSection.getByLabel("Department").fill("Finance");
-  await createSection.getByLabel("Job title").fill("Payroll Analyst");
-  await createSection.getByLabel("Employment type").selectOption("PART_TIME");
-  await createSection.getByLabel("Joining date").fill("2026-02-01");
-  await createSection.getByRole("button", { name: "Create employee" }).click();
+  await createDialog.getByLabel("Employee ID").fill(code2);
+  await createDialog.getByLabel("Email address").fill(email2);
+  await createDialog.getByLabel("Full name").fill("Ben Carter");
+  await createDialog.getByLabel("Country").fill("USA");
+  await createDialog.getByLabel("Department").fill("Finance");
+  await createDialog.getByLabel("Job title").fill("Payroll Analyst");
+  await selectDropdownOption(page, createDialog, "Employment type", "Part-time");
+  await createDialog.getByLabel("Joining date").fill("2026-02-01");
+  await createDialog.getByRole("button", { name: "Create employee" }).click();
+  await expect(createDialog).toHaveCount(0);
 
   const row2 = directorySection.getByRole("row", { name: new RegExp(code2) });
   await expect(row2).toBeVisible();

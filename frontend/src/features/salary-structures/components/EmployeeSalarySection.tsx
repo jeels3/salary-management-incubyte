@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from "react";
+import { Modal } from "../../../shared/components/Modal";
+import { Select } from "../../../shared/components/Select";
 import type { Employee } from "../../employees/schemas/employee.schemas";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
 import type {
@@ -144,6 +146,13 @@ export function EmployeeSalarySection({
   const availableComponents = catalogComponents.filter(
     (c) => c.isActive && !selectedIds.has(c.id),
   );
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditingStructure(null);
+    setPreview(null);
+    setFormError("");
+  }
 
   function openForm() {
     setFormError("");
@@ -343,16 +352,9 @@ export function EmployeeSalarySection({
           type="button"
           className="primary-button inline-button"
           disabled={employee.status !== "ACTIVE" || loading}
-          onClick={() => {
-            if (formOpen) {
-              setFormOpen(false);
-              setEditingStructure(null);
-            } else {
-              openForm();
-            }
-          }}
+          onClick={openForm}
         >
-          {formOpen ? "Close form" : isInitialForPeriod ? "Assign salary" : "New revision"}
+          {isInitialForPeriod ? "Assign salary" : "New revision"}
         </button>
       </div>
 
@@ -360,44 +362,54 @@ export function EmployeeSalarySection({
       {loadError && <div role="alert" className="form-alert">{loadError}</div>}
 
       {formOpen && (
-        <div className="nested-form-box">
+        <Modal
+          title={
+            isEditing
+              ? "Edit salary structure"
+              : isInitialForPeriod
+                ? "Assign salary"
+                : "New salary revision"
+          }
+          subtitle="Select a source template or customize components, preview monthly totals, and save."
+          onClose={closeForm}
+          closeDisabled={saving}
+          size="lg"
+        >
           {formError && <div role="alert" className="form-alert">{formError}</div>}
           <form onSubmit={handleSaveStructure} noValidate>
             <div className="form-grid">
               <div className="field">
                 <label htmlFor={templateSelectId}>Source template</label>
-                <select
+                <Select
                   id={templateSelectId}
                   value={sourceTemplateId}
                   disabled={saving}
-                  onChange={(event) => handleTemplateChange(event.target.value)}
-                >
-                  <option value="">Custom structure</option>
-                  {templates.map((template) => (
-                    <option key={template.id} value={template.id}>
-                      {template.name} ({template.currencyCode})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextValue) => handleTemplateChange(nextValue)}
+                  options={[
+                    { value: "", label: "Custom structure" },
+                    ...templates.map((template) => ({
+                      value: template.id,
+                      label: `${template.name} (${template.currencyCode})`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div className="field">
                 <label htmlFor={currencySelectId}>Salary currency</label>
-                <select
+                <Select
                   id={currencySelectId}
                   value={currencyCode}
                   disabled={saving || currencyLocked}
-                  onChange={(event) => {
-                    setCurrencyCode(event.target.value);
+                  onChange={(nextValue) => {
+                    setCurrencyCode(nextValue);
                     setPreview(null);
                   }}
-                >
-                  {currencies.map((currency) => (
-                    <option key={currency.code} value={currency.code}>
-                      {currency.code}
-                    </option>
-                  ))}
-                </select>
+                  options={currencies.map((currency) => ({
+                    value: currency.code,
+                    label: currency.code,
+                  }))}
+                />
               </div>
 
               <div className="field">
@@ -418,21 +430,22 @@ export function EmployeeSalarySection({
             <div className="template-adder-row">
               <div className="field template-adder-select">
                 <label htmlFor={addComponentId}>Add component</label>
-                <select
+                <Select
                   id={addComponentId}
                   value={selectedComponentId}
                   disabled={saving || availableComponents.length === 0}
-                  onChange={(event) => setSelectedComponentId(event.target.value)}
-                >
-                  <option value="">
-                    {availableComponents.length === 0 ? "All active components added" : "Select a component"}
-                  </option>
-                  {availableComponents.map((component) => (
-                    <option key={component.id} value={component.id}>
-                      {component.code} — {component.name} ({categoryLabels[component.category]})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextValue) => setSelectedComponentId(nextValue)}
+                  options={[
+                    {
+                      value: "",
+                      label: availableComponents.length === 0 ? "All active components added" : "Select a component",
+                    },
+                    ...availableComponents.map((component) => ({
+                      value: component.id,
+                      label: `${component.code} — ${component.name} (${categoryLabels[component.category]})`,
+                    })),
+                  ]}
+                />
               </div>
               <button
                 type="button"
@@ -513,6 +526,9 @@ export function EmployeeSalarySection({
               <button type="submit" className="primary-button inline-button" disabled={saving}>
                 {saving ? "Saving…" : isEditing ? "Save changes" : "Save salary structure"}
               </button>
+              <button type="button" className="secondary-button" onClick={closeForm} disabled={saving}>
+                Cancel
+              </button>
             </div>
           </form>
 
@@ -528,7 +544,7 @@ export function EmployeeSalarySection({
               </div>
             </section>
           )}
-        </div>
+        </Modal>
       )}
 
       <form className="lookup-bar" onSubmit={handleLookup} noValidate>

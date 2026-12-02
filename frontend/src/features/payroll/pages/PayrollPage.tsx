@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import {
@@ -281,17 +282,15 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
 
             <div className="field">
               <label htmlFor={genMonthId}>Month</label>
-              <select
+              <Select
                 id={genMonthId}
                 value={periodMonth}
-                onChange={(event) => setPeriodMonth(event.target.value)}
-              >
-                {monthNames.map((label, index) => (
-                  <option key={label} value={String(index + 1)}>
-                    {String(index + 1).padStart(2, "0")} — {label}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextValue) => setPeriodMonth(nextValue)}
+                options={monthNames.map((label, index) => ({
+                  value: String(index + 1),
+                  label: `${String(index + 1).padStart(2, "0")} — ${label}`,
+                }))}
+              />
             </div>
 
             <div className="field">
@@ -358,31 +357,32 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
 
           <div className="field">
             <label htmlFor={filterMonthId}>Period month</label>
-            <select
+            <Select
               id={filterMonthId}
               value={draftFilterMonth}
-              onChange={(event) => setDraftFilterMonth(event.target.value)}
-            >
-              <option value="">All months</option>
-              {monthNames.map((label, index) => (
-                <option key={label} value={String(index + 1)}>
-                  {String(index + 1).padStart(2, "0")} — {label}
-                </option>
-              ))}
-            </select>
+              onChange={(nextValue) => setDraftFilterMonth(nextValue)}
+              options={[
+                { value: "", label: "All months" },
+                ...monthNames.map((label, index) => ({
+                  value: String(index + 1),
+                  label: `${String(index + 1).padStart(2, "0")} — ${label}`,
+                })),
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={filterStatusId}>Status</label>
-            <select
+            <Select
               id={filterStatusId}
               value={draftFilterStatus}
-              onChange={(event) => setDraftFilterStatus(event.target.value)}
-            >
-              <option value="">All statuses</option>
-              <option value="DRAFT">Draft</option>
-              <option value="FINALIZED">Finalized</option>
-            </select>
+              onChange={(nextValue) => setDraftFilterStatus(nextValue)}
+              options={[
+                { value: "", label: "All statuses" },
+                { value: "DRAFT", label: "Draft" },
+                { value: "FINALIZED", label: "Finalized" },
+              ]}
+            />
           </div>
 
           <div className="field">

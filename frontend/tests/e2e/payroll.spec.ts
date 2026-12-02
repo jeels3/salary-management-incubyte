@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { selectDropdownOption } from "./support/select";
 
 test("manage monthly payroll end-to-end: protect, validate payday 1-28, prorate mid-month joiner, recalculate draft, and finalize immutably", async ({ page }, testInfo) => {
   const suffix = randomUUID().slice(0, 6).toUpperCase();
@@ -85,7 +86,7 @@ test("manage monthly payroll end-to-end: protect, validate payday 1-28, prorate 
 
   const generateSection = page.getByRole("region", { name: "Generate payroll" });
   await generateSection.getByLabel("Year").fill("2026");
-  await generateSection.getByLabel("Month").selectOption("4");
+  await selectDropdownOption(page, generateSection, "Month", "04 — April");
   await generateSection.getByLabel("Payday (1-28)").fill("29");
   await generateSection.getByRole("button", { name: "Generate payroll" }).click();
   await expect(generateSection.getByRole("alert")).toContainText("between 1 and 28");

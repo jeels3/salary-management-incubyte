@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { selectDropdownOption } from "./support/select";
 
 test("manage salary components end-to-end: protect, create, validate rules, filter, and edit", async ({ page }, testInfo) => {
   const suffix = randomUUID().slice(0, 6).toUpperCase();
@@ -32,14 +33,17 @@ test("manage salary components end-to-end: protect, create, validate rules, filt
   const matchCode = `MATCH_${suffix}`;
 
   await page.getByRole("button", { name: "Add component" }).click();
-  const formSection = page.getByRole("region", { name: "Add salary component" });
-  await formSection.getByLabel("Component code").fill(hraCode);
-  await formSection.getByLabel("Name").fill("Housing Allowance");
-  await formSection.getByLabel("Category").selectOption("EARNING");
-  await formSection.getByLabel("Calculation type").selectOption("FIXED");
-  await formSection.getByLabel("Default currency").selectOption("USD");
-  await formSection.getByLabel("Default value").fill("1200");
-  await formSection.getByRole("button", { name: "Save component" }).click();
+  const formDialog = page.getByRole("dialog", { name: "Add salary component" });
+  await expect(formDialog).toBeVisible();
+  await expect(formDialog).toHaveAttribute("aria-modal", "true");
+  await formDialog.getByLabel("Component code").fill(hraCode);
+  await formDialog.getByLabel("Name").fill("Housing Allowance");
+  await selectDropdownOption(page, formDialog, "Category", "Earning");
+  await selectDropdownOption(page, formDialog, "Calculation type", "Fixed amount");
+  await selectDropdownOption(page, formDialog, "Default currency", "USD — US Dollar");
+  await formDialog.getByLabel("Default value").fill("1200");
+  await formDialog.getByRole("button", { name: "Save component" }).click();
+  await expect(formDialog).toHaveCount(0);
 
   const directorySection = page.getByRole("region", { name: "Salary components directory" });
   const hraRow = directorySection.getByRole("row", { name: new RegExp(hraCode) });
@@ -47,43 +51,47 @@ test("manage salary components end-to-end: protect, create, validate rules, filt
   await expect(hraRow).toContainText("USD");
 
   await page.getByRole("button", { name: "Add component" }).click();
-  await formSection.getByLabel("Component code").fill(hraCode);
-  await formSection.getByLabel("Name").fill("Duplicate Housing");
-  await formSection.getByLabel("Category").selectOption("EARNING");
-  await formSection.getByLabel("Calculation type").selectOption("FIXED");
-  await formSection.getByLabel("Default currency").selectOption("USD");
-  await formSection.getByLabel("Default value").fill("900");
-  await formSection.getByRole("button", { name: "Save component" }).click();
-  await expect(formSection.getByRole("alert")).toContainText("already exists");
+  await expect(formDialog).toBeVisible();
+  await formDialog.getByLabel("Component code").fill(hraCode);
+  await formDialog.getByLabel("Name").fill("Duplicate Housing");
+  await selectDropdownOption(page, formDialog, "Category", "Earning");
+  await selectDropdownOption(page, formDialog, "Calculation type", "Fixed amount");
+  await selectDropdownOption(page, formDialog, "Default currency", "USD — US Dollar");
+  await formDialog.getByLabel("Default value").fill("900");
+  await formDialog.getByRole("button", { name: "Save component" }).click();
+  await expect(formDialog.getByRole("alert")).toContainText("already exists");
 
-  await formSection.getByLabel("Component code").fill(`BAD_${suffix}`);
-  await formSection.getByLabel("Name").fill("Invalid Gross Earning");
-  await formSection.getByLabel("Category").selectOption("EARNING");
-  await formSection.getByLabel("Calculation type").selectOption("PERCENTAGE");
-  await formSection.getByLabel("Percentage basis").selectOption("GROSS");
-  await formSection.getByLabel("Default value").fill("10");
-  await formSection.getByRole("button", { name: "Save component" }).click();
-  await expect(formSection.getByRole("alert")).toContainText("BASIC");
+  await formDialog.getByLabel("Component code").fill(`BAD_${suffix}`);
+  await formDialog.getByLabel("Name").fill("Invalid Gross Earning");
+  await selectDropdownOption(page, formDialog, "Category", "Earning");
+  await selectDropdownOption(page, formDialog, "Calculation type", "Percentage");
+  await selectDropdownOption(page, formDialog, "Percentage basis", "Gross");
+  await formDialog.getByLabel("Default value").fill("10");
+  await formDialog.getByRole("button", { name: "Save component" }).click();
+  await expect(formDialog.getByRole("alert")).toContainText("BASIC");
 
-  await formSection.getByLabel("Component code").fill(pfCode);
-  await formSection.getByLabel("Name").fill("Provident Fund");
-  await formSection.getByLabel("Category").selectOption("DEDUCTION");
-  await formSection.getByLabel("Calculation type").selectOption("PERCENTAGE");
-  await formSection.getByLabel("Percentage basis").selectOption("GROSS");
-  await formSection.getByLabel("Default value").fill("12");
-  await formSection.getByRole("button", { name: "Save component" }).click();
+  await formDialog.getByLabel("Component code").fill(pfCode);
+  await formDialog.getByLabel("Name").fill("Provident Fund");
+  await selectDropdownOption(page, formDialog, "Category", "Deduction");
+  await selectDropdownOption(page, formDialog, "Calculation type", "Percentage");
+  await selectDropdownOption(page, formDialog, "Percentage basis", "Gross");
+  await formDialog.getByLabel("Default value").fill("12");
+  await formDialog.getByRole("button", { name: "Save component" }).click();
+  await expect(formDialog).toHaveCount(0);
 
   const pfRow = directorySection.getByRole("row", { name: new RegExp(pfCode) });
   await expect(pfRow).toBeVisible();
 
   await page.getByRole("button", { name: "Add component" }).click();
-  await formSection.getByLabel("Component code").fill(matchCode);
-  await formSection.getByLabel("Name").fill("Employer Match");
-  await formSection.getByLabel("Category").selectOption("EMPLOYER_CONTRIBUTION");
-  await formSection.getByLabel("Calculation type").selectOption("PERCENTAGE");
-  await formSection.getByLabel("Percentage basis").selectOption("BASIC");
-  await formSection.getByLabel("Default value").fill("150");
-  await formSection.getByRole("button", { name: "Save component" }).click();
+  await expect(formDialog).toBeVisible();
+  await formDialog.getByLabel("Component code").fill(matchCode);
+  await formDialog.getByLabel("Name").fill("Employer Match");
+  await selectDropdownOption(page, formDialog, "Category", "Employer contribution");
+  await selectDropdownOption(page, formDialog, "Calculation type", "Percentage");
+  await selectDropdownOption(page, formDialog, "Percentage basis", "Basic");
+  await formDialog.getByLabel("Default value").fill("150");
+  await formDialog.getByRole("button", { name: "Save component" }).click();
+  await expect(formDialog).toHaveCount(0);
 
   const matchRow = directorySection.getByRole("row", { name: new RegExp(matchCode) });
   await expect(matchRow).toBeVisible();
@@ -91,16 +99,19 @@ test("manage salary components end-to-end: protect, create, validate rules, filt
 
   const filterSection = page.getByRole("region", { name: "Salary component filters" });
   await filterSection.getByLabel("Search by code or name").fill(pfCode);
-  await filterSection.getByLabel("Category").selectOption("DEDUCTION");
+  await selectDropdownOption(page, filterSection, "Category", "Deduction");
   await filterSection.getByRole("button", { name: "Apply filters" }).click();
   await expect(pfRow).toBeVisible();
   await expect(hraRow).toHaveCount(0);
 
   await pfRow.getByRole("button", { name: "Edit" }).click();
-  const editSection = page.getByRole("region", { name: "Edit salary component" });
-  await editSection.getByLabel("Default value").fill("15");
-  await editSection.getByLabel("Active component").uncheck();
-  await editSection.getByRole("button", { name: "Save changes" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit salary component" });
+  await expect(editDialog).toBeVisible();
+  await expect(editDialog).toHaveAttribute("aria-modal", "true");
+  await editDialog.getByLabel("Default value").fill("15");
+  await editDialog.getByLabel("Active component").uncheck();
+  await editDialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(editDialog).toHaveCount(0);
 
   await expect(pfRow).toContainText("15%");
   await expect(pfRow).toContainText("INACTIVE");

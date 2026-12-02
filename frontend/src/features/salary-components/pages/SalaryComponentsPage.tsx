@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import {
@@ -117,15 +118,11 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
           className="primary-button inline-button"
           onClick={() => {
             setStatusMessage("");
-            if (formOpen && editingComponent === null) {
-              setFormOpen(false);
-            } else {
-              setEditingComponent(null);
-              setFormOpen(true);
-            }
+            setEditingComponent(null);
+            setFormOpen(true);
           }}
         >
-          {formOpen && editingComponent === null ? "Close form" : "Add component"}
+          Add component
         </button>
       </div>
 
@@ -172,57 +169,60 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
 
           <div className="field">
             <label htmlFor={categoryId}>Category</label>
-            <select
+            <Select
               id={categoryId}
               value={draftFilters.category ?? ""}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  category: event.target.value ? (event.target.value as ComponentCategory) : undefined,
+                  category: nextValue ? (nextValue as ComponentCategory) : undefined,
                 }))
               }
-            >
-              <option value="">All categories</option>
-              <option value="EARNING">Earning</option>
-              <option value="DEDUCTION">Deduction</option>
-              <option value="EMPLOYER_CONTRIBUTION">Employer contribution</option>
-            </select>
+              options={[
+                { value: "", label: "All categories" },
+                { value: "EARNING", label: "Earning" },
+                { value: "DEDUCTION", label: "Deduction" },
+                { value: "EMPLOYER_CONTRIBUTION", label: "Employer contribution" },
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={calcTypeId}>Calculation type</label>
-            <select
+            <Select
               id={calcTypeId}
               value={draftFilters.calculationType ?? ""}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  calculationType: event.target.value ? (event.target.value as CalculationType) : undefined,
+                  calculationType: nextValue ? (nextValue as CalculationType) : undefined,
                 }))
               }
-            >
-              <option value="">All types</option>
-              <option value="FIXED">Fixed</option>
-              <option value="PERCENTAGE">Percentage</option>
-            </select>
+              options={[
+                { value: "", label: "All types" },
+                { value: "FIXED", label: "Fixed" },
+                { value: "PERCENTAGE", label: "Percentage" },
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={statusId}>Status</label>
-            <select
+            <Select
               id={statusId}
               value={draftFilters.isActive === undefined ? "" : String(draftFilters.isActive)}
-              onChange={(event) =>
+              onChange={(nextValue) =>
                 setDraftFilters((c) => ({
                   ...c,
-                  isActive: event.target.value === "" ? undefined : event.target.value === "true",
+                  isActive: nextValue === "" ? undefined : nextValue === "true",
                 }))
               }
-            >
-              <option value="">All statuses</option>
-              <option value="true">Active</option>
-              <option value="false">Inactive</option>
-            </select>
+              options={[
+                { value: "", label: "All statuses" },
+                { value: "true", label: "Active" },
+                { value: "false", label: "Inactive" },
+              ]}
+            />
           </div>
 
           <div className="filter-actions">

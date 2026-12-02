@@ -1,4 +1,6 @@
 import { useId, useState } from "react";
+import { Modal } from "../../../shared/components/Modal";
+import { Select } from "../../../shared/components/Select";
 import {
   SalaryComponentApiError,
   salaryComponentErrorMessage,
@@ -71,7 +73,6 @@ export function SalaryComponentForm({
   const [submitError, setSubmitError] = useState("");
   const [pending, setPending] = useState(false);
 
-  const headingId = useId();
   const codeId = useId();
   const nameId = useId();
   const descriptionId = useId();
@@ -130,14 +131,11 @@ export function SalaryComponentForm({
   }
 
   return (
-    <section className="panel-card" aria-labelledby={headingId}>
-      <div className="panel-header">
-        <h2 id={headingId}>{isEditing ? "Edit salary component" : "Add salary component"}</h2>
-        <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
-          Cancel
-        </button>
-      </div>
-
+    <Modal
+      title={isEditing ? "Edit salary component" : "Add salary component"}
+      onClose={onCancel}
+      closeDisabled={pending}
+    >
       {submitError && <div role="alert" className="form-alert">{submitError}</div>}
 
       <form onSubmit={handleSubmit} noValidate>
@@ -172,26 +170,27 @@ export function SalaryComponentForm({
 
           <div className="field">
             <label htmlFor={categoryId}>Category</label>
-            <select
+            <Select
               id={categoryId}
               value={values.category}
               disabled={pending}
-              onChange={(event) => updateField("category", event.target.value as ComponentCategory)}
-            >
-              <option value="EARNING">Earning</option>
-              <option value="DEDUCTION">Deduction</option>
-              <option value="EMPLOYER_CONTRIBUTION">Employer contribution</option>
-            </select>
+              onChange={(nextValue) => updateField("category", nextValue as ComponentCategory)}
+              options={[
+                { value: "EARNING", label: "Earning" },
+                { value: "DEDUCTION", label: "Deduction" },
+                { value: "EMPLOYER_CONTRIBUTION", label: "Employer contribution" },
+              ]}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={calculationTypeId}>Calculation type</label>
-            <select
+            <Select
               id={calculationTypeId}
               value={values.calculationType}
               disabled={pending}
-              onChange={(event) => {
-                const nextType = event.target.value as CalculationType;
+              onChange={(nextValue) => {
+                const nextType = nextValue as CalculationType;
                 setValues((current) => ({
                   ...current,
                   calculationType: nextType,
@@ -206,43 +205,43 @@ export function SalaryComponentForm({
                 }));
                 setSubmitError("");
               }}
-            >
-              <option value="FIXED">Fixed amount</option>
-              <option value="PERCENTAGE">Percentage</option>
-            </select>
+              options={[
+                { value: "FIXED", label: "Fixed amount" },
+                { value: "PERCENTAGE", label: "Percentage" },
+              ]}
+            />
           </div>
 
           {values.calculationType === "FIXED" ? (
             <div className="field">
               <label htmlFor={currencyId}>Default currency</label>
-              <select
+              <Select
                 id={currencyId}
                 value={values.defaultCurrencyCode ?? ""}
                 disabled={pending}
                 aria-invalid={Boolean(fieldErrors.defaultCurrencyCode)}
-                onChange={(event) => updateField("defaultCurrencyCode", event.target.value || null)}
-              >
-                {currencies.map((currency) => (
-                  <option key={currency.code} value={currency.code}>
-                    {currency.code} — {currency.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextValue) => updateField("defaultCurrencyCode", nextValue || null)}
+                options={currencies.map((currency) => ({
+                  value: currency.code,
+                  label: `${currency.code} — ${currency.name}`,
+                }))}
+              />
               {fieldErrors.defaultCurrencyCode && <p className="field-error">{fieldErrors.defaultCurrencyCode}</p>}
             </div>
           ) : (
             <div className="field">
               <label htmlFor={basisId}>Percentage basis</label>
-              <select
+              <Select
                 id={basisId}
                 value={values.percentageBasis ?? "BASIC"}
                 disabled={pending}
                 aria-invalid={Boolean(fieldErrors.percentageBasis)}
-                onChange={(event) => updateField("percentageBasis", event.target.value as PercentageBasis)}
-              >
-                <option value="BASIC">Basic</option>
-                <option value="GROSS">Gross</option>
-              </select>
+                onChange={(nextValue) => updateField("percentageBasis", nextValue as PercentageBasis)}
+                options={[
+                  { value: "BASIC", label: "Basic" },
+                  { value: "GROSS", label: "Gross" },
+                ]}
+              />
               {fieldErrors.percentageBasis && <p className="field-error">{fieldErrors.percentageBasis}</p>}
             </div>
           )}
@@ -305,8 +304,11 @@ export function SalaryComponentForm({
           <button type="submit" className="primary-button inline-button" disabled={pending}>
             {pending ? "Saving…" : isEditing ? "Save changes" : "Save component"}
           </button>
+          <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
+            Cancel
+          </button>
         </div>
       </form>
-    </section>
+    </Modal>
   );
 }

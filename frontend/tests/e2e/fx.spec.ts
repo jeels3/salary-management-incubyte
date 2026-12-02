@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { selectDropdownOption } from "./support/select";
 
 function randomSyntheticCurrencyCode(): string {
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -36,12 +37,12 @@ test("manage currencies and FX rates end-to-end: protect, add currency, validate
   const currencySection = page.getByRole("region", { name: "Supported currencies" });
   await currencySection.getByLabel("Currency code").fill(customCurrency);
   await currencySection.getByLabel("Currency name").fill(`Synthetic ${customCurrency}`);
-  await currencySection.getByLabel("Decimal precision").selectOption("2");
+  await selectDropdownOption(page, currencySection, "Decimal precision", "2 decimals");
   await currencySection.getByRole("button", { name: "Add currency" }).click();
   await expect(currencySection.getByRole("row", { name: new RegExp(customCurrency) })).toBeVisible();
 
   const rateSection = page.getByRole("region", { name: "Exchange rates" });
-  await rateSection.getByLabel("Currency").selectOption(customCurrency);
+  await selectDropdownOption(page, rateSection, "Currency", new RegExp(`^${customCurrency} —`));
   await rateSection.getByLabel("Rate per USD").fill("0");
   await rateSection.getByLabel("Effective date").fill("2026-01-15");
   await rateSection.getByRole("button", { name: "Save rate" }).click();
@@ -68,7 +69,7 @@ test("manage currencies and FX rates end-to-end: protect, add currency, validate
   await expect(rateSection.getByRole("alert")).toContainText("already exists");
 
   const convertSection = page.getByRole("region", { name: "USD conversion tester" });
-  await convertSection.getByLabel("Currency").selectOption(customCurrency);
+  await selectDropdownOption(page, convertSection, "Currency", new RegExp(`^${customCurrency} —`));
   await convertSection.getByLabel("Local amount").fill("85000");
   await convertSection.getByLabel("As-of date").fill("2026-01-31");
   await convertSection.getByRole("button", { name: "Convert to USD" }).click();
@@ -78,7 +79,7 @@ test("manage currencies and FX rates end-to-end: protect, add currency, validate
   await convertSection.getByRole("button", { name: "Convert to USD" }).click();
   await expect(convertSection.getByRole("status")).toContainText("unavailable");
 
-  await convertSection.getByLabel("Currency").selectOption("USD");
+  await selectDropdownOption(page, convertSection, "Currency", "USD — US Dollar");
   await convertSection.getByLabel("Local amount").fill("1234.5");
   await convertSection.getByLabel("As-of date").fill("2026-01-31");
   await convertSection.getByRole("button", { name: "Convert to USD" }).click();

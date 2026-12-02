@@ -1,4 +1,6 @@
 import { useId, useState } from "react";
+import { Modal } from "../../../shared/components/Modal";
+import { Select } from "../../../shared/components/Select";
 import { employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
 import {
   createEmployeeFormSchema,
@@ -89,13 +91,7 @@ export function CreateEmployeeForm({
   }
 
   return (
-    <section className="panel-card" aria-labelledby="create-employee-heading">
-      <div className="panel-header">
-        <h2 id="create-employee-heading">Add employee</h2>
-        <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
-          Cancel
-        </button>
-      </div>
+    <Modal title="Add employee" onClose={onCancel} closeDisabled={pending}>
       {submitError && <div role="alert" className="form-alert">{submitError}</div>}
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-grid">
@@ -185,16 +181,17 @@ export function CreateEmployeeForm({
 
           <div className="field">
             <label htmlFor={typeId}>Employment type</label>
-            <select
+            <Select
               id={typeId}
               value={values.employmentType}
               disabled={pending}
-              onChange={(event) => updateField("employmentType", event.target.value as EmploymentType)}
-            >
-              <option value="FULL_TIME">Full-time</option>
-              <option value="PART_TIME">Part-time</option>
-              <option value="CONTRACT">Contract</option>
-            </select>
+              onChange={(nextValue) => updateField("employmentType", nextValue as EmploymentType)}
+              options={[
+                { value: "FULL_TIME", label: "Full-time" },
+                { value: "PART_TIME", label: "Part-time" },
+                { value: "CONTRACT", label: "Contract" },
+              ]}
+            />
           </div>
 
           <div className="field">
@@ -214,8 +211,11 @@ export function CreateEmployeeForm({
           <button type="submit" className="primary-button inline-button" disabled={pending}>
             {pending ? "Creating…" : "Create employee"}
           </button>
+          <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
+            Cancel
+          </button>
         </div>
       </form>
-    </section>
+    </Modal>
   );
 }

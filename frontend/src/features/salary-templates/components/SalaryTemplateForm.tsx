@@ -1,4 +1,6 @@
 import { useId, useState } from "react";
+import { Modal } from "../../../shared/components/Modal";
+import { Select } from "../../../shared/components/Select";
 import type {
   ComponentCategory,
   Currency,
@@ -62,7 +64,6 @@ export function SalaryTemplateForm({
   const [errorMessage, setErrorMessage] = useState("");
   const [pending, setPending] = useState(false);
 
-  const headingId = useId();
   const previewHeadingId = useId();
   const nameId = useId();
   const currencyId = useId();
@@ -173,19 +174,13 @@ export function SalaryTemplateForm({
   }
 
   return (
-    <section className="panel-card" aria-labelledby={headingId}>
-      <div className="panel-header">
-        <div>
-          <h2 id={headingId}>{isEditing ? "Edit salary template" : "Add salary template"}</h2>
-          <p className="panel-helper" style={{ marginTop: "4px", marginBottom: 0 }}>
-            Combine active components (including BASIC), tune default values, and preview monthly totals.
-          </p>
-        </div>
-        <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
-          Cancel
-        </button>
-      </div>
-
+    <Modal
+      title={isEditing ? "Edit salary template" : "Add salary template"}
+      subtitle="Combine active components (including BASIC), tune default values, and preview monthly totals."
+      onClose={onCancel}
+      closeDisabled={pending}
+      size="lg"
+    >
       {errorMessage && <div role="alert" className="form-alert">{errorMessage}</div>}
 
       <form onSubmit={handleSubmit} noValidate>
@@ -207,22 +202,20 @@ export function SalaryTemplateForm({
 
           <div className="field">
             <label htmlFor={currencyId}>Currency</label>
-            <select
+            <Select
               id={currencyId}
               value={currencyCode}
               disabled={pending}
-              onChange={(event) => {
-                setCurrencyCode(event.target.value);
+              onChange={(nextValue) => {
+                setCurrencyCode(nextValue);
                 setPreview(null);
                 setErrorMessage("");
               }}
-            >
-              {currencies.map((currency) => (
-                <option key={currency.code} value={currency.code}>
-                  {currency.code} — {currency.name}
-                </option>
-              ))}
-            </select>
+              options={currencies.map((currency) => ({
+                value: currency.code,
+                label: `${currency.code} — ${currency.name}`,
+              }))}
+            />
           </div>
 
           <div className="field">
@@ -241,21 +234,22 @@ export function SalaryTemplateForm({
         <div className="template-adder-row">
           <div className="field template-adder-select">
             <label htmlFor={addComponentId}>Add component</label>
-            <select
+            <Select
               id={addComponentId}
               value={selectedComponentId}
               disabled={pending || availableComponents.length === 0}
-              onChange={(event) => setSelectedComponentId(event.target.value)}
-            >
-              <option value="">
-                {availableComponents.length === 0 ? "All active components added" : "Select a component"}
-              </option>
-              {availableComponents.map((component) => (
-                <option key={component.id} value={component.id}>
-                  {component.code} — {component.name} ({categoryLabels[component.category]})
-                </option>
-              ))}
-            </select>
+              onChange={(nextValue) => setSelectedComponentId(nextValue)}
+              options={[
+                {
+                  value: "",
+                  label: availableComponents.length === 0 ? "All active components added" : "Select a component",
+                },
+                ...availableComponents.map((component) => ({
+                  value: component.id,
+                  label: `${component.code} — ${component.name} (${categoryLabels[component.category]})`,
+                })),
+              ]}
+            />
           </div>
           <button
             type="button"
@@ -339,6 +333,9 @@ export function SalaryTemplateForm({
           <button type="submit" className="primary-button inline-button" disabled={pending}>
             {pending ? "Saving…" : isEditing ? "Save changes" : "Save template"}
           </button>
+          <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
+            Cancel
+          </button>
         </div>
       </form>
 
@@ -369,6 +366,6 @@ export function SalaryTemplateForm({
           </div>
         </section>
       )}
-    </section>
+    </Modal>
   );
 }

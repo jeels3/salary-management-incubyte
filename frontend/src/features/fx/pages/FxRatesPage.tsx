@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import { FxApiError, fxErrorMessage, type FxApi } from "../api/fx-api";
@@ -305,17 +306,18 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
               <div className="field">
                 <label htmlFor={decimalPrecisionId}>Decimal precision</label>
-                <select
+                <Select
                   id={decimalPrecisionId}
                   value={decimalPrecision}
-                  onChange={(event) => setDecimalPrecision(event.target.value)}
-                >
-                  <option value="0">0 decimals</option>
-                  <option value="1">1 decimal</option>
-                  <option value="2">2 decimals</option>
-                  <option value="3">3 decimals</option>
-                  <option value="4">4 decimals</option>
-                </select>
+                  onChange={(nextValue) => setDecimalPrecision(nextValue)}
+                  options={[
+                    { value: "0", label: "0 decimals" },
+                    { value: "1", label: "1 decimal" },
+                    { value: "2", label: "2 decimals" },
+                    { value: "3", label: "3 decimals" },
+                    { value: "4", label: "4 decimals" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -398,17 +400,17 @@ export function FxRatesPage({ api }: { api: FxApi }) {
             <div className="form-grid">
               <div className="field">
                 <label htmlFor={rateCurrencyId}>Currency</label>
-                <select
+                <Select
                   id={rateCurrencyId}
                   value={rateCurrencyCode}
-                  onChange={(event) => setRateCurrencyCode(event.target.value)}
-                >
-                  {activeNonUsdCurrencies.map((currency) => (
-                    <option key={currency.code} value={currency.code}>
-                      {currency.code} — {currency.name}
-                    </option>
-                  ))}
-                </select>
+                  disabled={activeNonUsdCurrencies.length === 0}
+                  placeholder="No non-USD currency"
+                  onChange={(nextValue) => setRateCurrencyCode(nextValue)}
+                  options={activeNonUsdCurrencies.map((currency) => ({
+                    value: currency.code,
+                    label: `${currency.code} — ${currency.name}`,
+                  }))}
+                />
               </div>
 
               <div className="field">
@@ -495,17 +497,15 @@ export function FxRatesPage({ api }: { api: FxApi }) {
           <div className="form-grid">
             <div className="field">
               <label htmlFor={convertCurrencyId}>Currency</label>
-              <select
+              <Select
                 id={convertCurrencyId}
                 value={convertCurrencyCode}
-                onChange={(event) => setConvertCurrencyCode(event.target.value)}
-              >
-                {activeCurrencies.map((currency) => (
-                  <option key={currency.code} value={currency.code}>
-                    {currency.code} — {currency.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextValue) => setConvertCurrencyCode(nextValue)}
+                options={activeCurrencies.map((currency) => ({
+                  value: currency.code,
+                  label: `${currency.code} — ${currency.name}`,
+                }))}
+              />
             </div>
 
             <div className="field">
