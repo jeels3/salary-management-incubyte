@@ -38,9 +38,9 @@ function mapUniqueCodeError(error: unknown): never {
 export class PrismaSalaryComponentRepository implements SalaryComponentRepository {
   constructor(private readonly database: Pick<PrismaClient, "currency" | "salaryComponent">) {}
 
-  async listCurrencies(): Promise<Currency[]> {
+  async listCurrencies(includeInactive = false): Promise<Currency[]> {
     return this.database.currency.findMany({
-      where: { isActive: true },
+      where: includeInactive ? {} : { isActive: true },
       orderBy: { code: "asc" },
       select: {
         code: true,

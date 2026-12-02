@@ -36,6 +36,10 @@ export const updateSalaryComponentSchema = z.strictObject({
   message: "At least one field must be provided",
 });
 
+export const listCurrenciesQuerySchema = z.strictObject({
+  includeInactive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+});
+
 export const listSalaryComponentsQuerySchema = z.strictObject({
   search: z.string().trim().min(1).optional(),
   category: categorySchema.optional(),

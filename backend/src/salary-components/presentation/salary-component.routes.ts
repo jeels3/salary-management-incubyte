@@ -2,14 +2,16 @@ import type { FastifyInstance } from "fastify";
 import type { SalaryComponentService } from "../application/salary-component.service.js";
 import {
   createSalaryComponentSchema,
+  listCurrenciesQuerySchema,
   listSalaryComponentsQuerySchema,
   salaryComponentIdParamsSchema,
   updateSalaryComponentSchema,
 } from "./salary-component.schemas.js";
 
 export function registerSalaryComponentRoutes(app: FastifyInstance, service: SalaryComponentService) {
-  app.get("/currencies", async () => {
-    const currencies = await service.listCurrencies();
+  app.get("/currencies", async (incoming) => {
+    const query = listCurrenciesQuerySchema.parse(incoming.query);
+    const currencies = await service.listCurrencies(query.includeInactive);
     return { data: currencies };
   });
 

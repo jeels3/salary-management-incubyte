@@ -6,7 +6,7 @@ import type {
 } from "./salary-component.types.js";
 
 export interface SalaryComponentRepository {
-  listCurrencies(): Promise<Currency[]>;
+  listCurrencies(includeInactive?: boolean): Promise<Currency[]>;
   findActiveCurrency(code: string): Promise<Currency | null>;
   create(data: NormalizedSalaryComponentData): Promise<SalaryComponent>;
   findById(id: string): Promise<SalaryComponent | null>;

@@ -3,6 +3,7 @@ import { buildApp } from "./app.js";
 import { createAuthenticationServices } from "./auth/authentication.js";
 import { createDatabase } from "./db.js";
 import { createEmployeeService } from "./employees/employees.js";
+import { createFxService } from "./fx/fx.js";
 import { createSalaryComponentService } from "./salary-components/salary-components.js";
 import { createSalaryStructureService } from "./salary-structures/salary-structures.js";
 import { createSalaryTemplateService } from "./salary-templates/salary-templates.js";
@@ -18,6 +19,7 @@ const app = buildApp({
   salaryComponents: createSalaryComponentService(database),
   salaryTemplates: createSalaryTemplateService(database),
   salaryStructures: createSalaryStructureService(database),
+  fx: createFxService(database),
 });
 app.addHook("onClose", async () => { await database.$disconnect(); });
 process.once("SIGINT", () => { void app.close(); });

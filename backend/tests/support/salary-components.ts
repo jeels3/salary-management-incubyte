@@ -19,9 +19,9 @@ export class InMemorySalaryComponentRepository implements SalaryComponentReposit
   private readonly components: SalaryComponent[] = [];
   private sequence = 0;
 
-  async listCurrencies(): Promise<Currency[]> {
+  async listCurrencies(includeInactive = false): Promise<Currency[]> {
     return this.currencies
-      .filter((currency) => currency.isActive)
+      .filter((currency) => includeInactive || currency.isActive)
       .sort((a, b) => a.code.localeCompare(b.code))
       .map((currency) => ({ ...currency }));
   }

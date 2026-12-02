@@ -21,12 +21,15 @@ import {
   type SalaryTemplateApi,
 } from "../features/salary-templates/api/salary-template-api";
 import { SalaryTemplatesPage } from "../features/salary-templates/pages/SalaryTemplatesPage";
+import { createFxApi, type FxApi } from "../features/fx/api/fx-api";
+import { FxRatesPage } from "../features/fx/pages/FxRatesPage";
 
 const defaultAuthApi = createAuthApi();
 const defaultEmployeeApi = createEmployeeApi();
 const defaultSalaryComponentApi = createSalaryComponentApi();
 const defaultSalaryTemplateApi = createSalaryTemplateApi();
 const defaultSalaryStructureApi = createSalaryStructureApi();
+const defaultFxApi = createFxApi();
 
 export function App({
   api = defaultAuthApi,
@@ -34,12 +37,14 @@ export function App({
   salaryComponentApi = defaultSalaryComponentApi,
   salaryTemplateApi = defaultSalaryTemplateApi,
   salaryStructureApi = defaultSalaryStructureApi,
+  fxApi = defaultFxApi,
 }: {
   api?: AuthApi;
   employeeApi?: EmployeeApi;
   salaryComponentApi?: SalaryComponentApi;
   salaryTemplateApi?: SalaryTemplateApi;
   salaryStructureApi?: SalaryStructureApi;
+  fxApi?: FxApi;
 }) {
   return (
     <BrowserRouter>
@@ -65,6 +70,7 @@ export function App({
             path="/salary-templates"
             element={<SalaryTemplatesPage api={salaryTemplateApi} componentApi={salaryComponentApi} />}
           />
+          <Route path="/fx-rates" element={<FxRatesPage api={fxApi} />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </AuthProvider>

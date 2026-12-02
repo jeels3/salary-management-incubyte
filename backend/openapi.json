@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "ACME Salary Management API", "version": "1.4.0" },
+  "info": { "title": "ACME Salary Management API", "version": "1.5.0" },
   "servers": [{ "url": "http://127.0.0.1:3000" }],
   "security": [{ "bearerSession": [] }],
   "paths": {
@@ -230,12 +230,131 @@
     "/currencies": {
       "get": {
         "operationId": "listCurrencies",
-        "summary": "List active supported currencies",
+        "summary": "List supported currencies",
+        "parameters": [
+          { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } }
+        ],
         "responses": {
           "200": {
-            "description": "Active currencies ordered by code",
+            "description": "Supported currencies ordered by code",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CurrencyListResponse" } } }
           },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createCurrency",
+        "summary": "Register a supported currency",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateCurrencyRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Currency created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CurrencyResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/FxConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/currencies/{code}": {
+      "parameters": [
+        { "name": "code", "in": "path", "required": true, "schema": { "type": "string", "minLength": 3, "maxLength": 3 } }
+      ],
+      "patch": {
+        "operationId": "updateCurrency",
+        "summary": "Update a currency's name, precision or active flag",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateCurrencyRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Currency updated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CurrencyResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/fx-rates": {
+      "get": {
+        "operationId": "listFxRates",
+        "summary": "List configured historical FX rates",
+        "parameters": [
+          { "name": "currencyCode", "in": "query", "schema": { "type": "string", "minLength": 3, "maxLength": 3 } },
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "FX rates ordered by currencyCode asc, effectiveDate desc",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FxRateListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createFxRate",
+        "summary": "Configure a positive effective-dated FX rate (local units per USD)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateFxRateRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "FX rate created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FxRateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/FxConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/fx-rates/applicable": {
+      "get": {
+        "operationId": "getApplicableFxRate",
+        "summary": "Select the latest FX rate effective on or before asOf",
+        "parameters": [
+          { "name": "currencyCode", "in": "query", "required": true, "schema": { "type": "string", "minLength": 3, "maxLength": 3 } },
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Applicable FX rate or null",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApplicableFxRateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/fx-rates/convert": {
+      "post": {
+        "operationId": "convertLocalAmountToUsd",
+        "summary": "Convert a local-currency amount to USD using the applicable effective-dated rate",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConvertCurrencyRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Conversion result or unavailable conversion indicator",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FxConversionResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -1333,6 +1452,110 @@
       "SalaryStructureListResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryStructure" } } }
+      },
+      "CreateCurrencyRequest": {
+        "type": "object",
+        "required": ["code", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "decimalPrecision": { "type": "integer", "minimum": 0, "maximum": 4 },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "UpdateCurrencyRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "decimalPrecision": { "type": "integer", "minimum": 0, "maximum": 4 },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "CurrencyResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/Currency" } }
+      },
+      "FxRate": {
+        "type": "object",
+        "required": ["id", "currencyCode", "ratePerUsd", "effectiveDate", "createdAt"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "ratePerUsd": { "type": "string" },
+          "effectiveDate": { "type": "string", "format": "date" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CreateFxRateRequest": {
+        "type": "object",
+        "required": ["currencyCode", "ratePerUsd", "effectiveDate"],
+        "additionalProperties": false,
+        "properties": {
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "ratePerUsd": { "type": ["string", "number"] },
+          "effectiveDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      },
+      "ConvertCurrencyRequest": {
+        "type": "object",
+        "required": ["currencyCode", "amount", "asOf"],
+        "additionalProperties": false,
+        "properties": {
+          "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "amount": { "type": ["string", "number"] },
+          "asOf": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      },
+      "FxRateResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/FxRate" } }
+      },
+      "FxRateListResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/FxRate" } } }
+      },
+      "ApplicableFxRateResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "currencyCode", "ratePerUsd", "effectiveDate", "isIdentity"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": ["string", "null"], "format": "uuid" },
+                  "currencyCode": { "type": "string" },
+                  "ratePerUsd": { "type": "string" },
+                  "effectiveDate": { "type": "string", "format": "date" },
+                  "isIdentity": { "type": "boolean" }
+                }
+              },
+              { "type": "null" }
+            ]
+          }
+        }
+      },
+      "FxConversionResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["conversionAvailable", "fxRateId", "appliedFxRate", "effectiveDate", "usdAmount"],
+            "additionalProperties": false,
+            "properties": {
+              "conversionAvailable": { "type": "boolean" },
+              "fxRateId": { "type": ["string", "null"], "format": "uuid" },
+              "appliedFxRate": { "type": ["string", "null"] },
+              "effectiveDate": { "type": ["string", "null"], "format": "date" },
+              "usdAmount": { "type": ["string", "null"] }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -1344,6 +1567,7 @@
       "ComponentConflict": { "description": "Duplicate salary component code (COMPONENT_CODE_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "TemplateConflict": { "description": "Duplicate salary template name (TEMPLATE_NAME_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "StructureConflict": { "description": "Inactive employee, overlapping revision, or finalized payroll conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "FxConflict": { "description": "Duplicate currency code or duplicate FX rate effective date", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
     }
   }

@@ -32,6 +32,9 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
           <NavLink to="/salary-templates" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
             Templates
           </NavLink>
+          <NavLink to="/fx-rates" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
+            FX Rates
+          </NavLink>
         </nav>
         <button
           className="secondary-button"

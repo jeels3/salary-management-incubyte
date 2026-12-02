@@ -15,8 +15,8 @@ import {
 export class SalaryComponentService {
   constructor(private readonly repository: SalaryComponentRepository) {}
 
-  async listCurrencies(): Promise<Currency[]> {
-    return this.repository.listCurrencies();
+  async listCurrencies(includeInactive = false): Promise<Currency[]> {
+    return this.repository.listCurrencies(includeInactive);
   }
 
   private async ensureCurrencySupported(currencyCode: string | null): Promise<void> {

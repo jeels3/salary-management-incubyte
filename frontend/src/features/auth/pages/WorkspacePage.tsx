@@ -60,6 +60,17 @@ export function WorkspacePage() {
             Open salary templates
           </Link>
         </section>
+
+        <section className="account-card" aria-labelledby="fx-card-heading">
+          <div className="account-card-heading">
+            <div className="account-avatar" aria-hidden="true">FX</div>
+            <div><h2 id="fx-card-heading">Currencies &amp; FX</h2><span>Rates &amp; USD conversion</span></div>
+          </div>
+          <p className="card-copy">Maintain supported currencies, record effective-dated USD exchange rates, and test USD reporting conversions.</p>
+          <Link to="/fx-rates" className="primary-button inline-button link-button">
+            Open FX rates
+          </Link>
+        </section>
       </div>
     </WorkspaceLayout>
   );

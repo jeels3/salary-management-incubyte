@@ -4,6 +4,7 @@ import { LoginError } from "../auth/services/login.service.js";
 import { RegistrationError } from "../auth/services/register.service.js";
 import { SessionError } from "../auth/services/session.service.js";
 import { EmployeeError } from "../employees/domain/employee.errors.js";
+import { FxError } from "../fx/domain/fx.errors.js";
 import { SalaryCalculationError } from "../salary-calculation/domain/salary-calculation.errors.js";
 import { SalaryComponentError } from "../salary-components/domain/salary-component.errors.js";
 import { SalaryStructureError } from "../salary-structures/domain/salary-structure.errors.js";
@@ -84,6 +85,22 @@ function mapSalaryStructureErrorStatus(error: SalaryStructureError): number {
   }
 }
 
+function mapFxErrorStatus(error: FxError): number {
+  switch (error.code) {
+    case "CURRENCY_NOT_FOUND":
+      return 404;
+    case "CURRENCY_ALREADY_EXISTS":
+    case "FX_RATE_ALREADY_EXISTS":
+      return 409;
+    case "INVALID_FX_DATA":
+    case "INVALID_FX_RATE":
+    case "INVALID_EFFECTIVE_DATE":
+    case "UNSUPPORTED_CURRENCY":
+    case "USD_RATE_IS_FIXED":
+      return 400;
+  }
+}
+
 export function handleApplicationError(error: FastifyError, _request: FastifyRequest, reply: FastifyReply) {
   if (error instanceof SessionError || error instanceof LoginError) {
     return reply.status(401).send({ error: { code: error.code, message: error.message } });
@@ -112,6 +129,11 @@ export function handleApplicationError(error: FastifyError, _request: FastifyReq
   }
   if (error instanceof SalaryStructureError) {
     return reply.status(mapSalaryStructureErrorStatus(error)).send({
+      error: { code: error.code, message: error.message },
+    });
+  }
+  if (error instanceof FxError) {
+    return reply.status(mapFxErrorStatus(error)).send({
       error: { code: error.code, message: error.message },
     });
   }
