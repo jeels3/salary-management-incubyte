@@ -3,7 +3,6 @@ import { createAuthApi } from "../features/auth/api/auth-api";
 import type { AuthApi } from "../features/auth/api/auth-api";
 import { AuthPage } from "../features/auth/pages/AuthPage";
 import { AuthProvider } from "../features/auth/state/AuthProvider";
-import { WorkspacePage } from "../features/auth/pages/WorkspacePage";
 import { createEmployeeApi, type EmployeeApi } from "../features/employees/api/employee-api";
 import { EmployeesPage } from "../features/employees/pages/EmployeesPage";
 import { EmployeeDetailPage } from "../features/employees/pages/EmployeeDetailPage";
@@ -63,7 +62,7 @@ export function App({
         <Routes>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
-          <Route path="/workspace" element={<WorkspacePage />} />
+          <Route path="/workspace" element={<Navigate to="/analytics" replace />} />
           <Route path="/employees" element={<EmployeesPage api={employeeApi} />} />
           <Route
             path="/employees/:id"
@@ -85,7 +84,7 @@ export function App({
           <Route path="/payroll" element={<PayrollPage api={payrollApi} />} />
           <Route path="/payroll/:id" element={<PayrollDetailPage api={payrollApi} />} />
           <Route path="/analytics" element={<AnalyticsPage api={analyticsApi} />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/analytics" replace />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

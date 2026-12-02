@@ -156,7 +156,7 @@ export function SalaryTemplatesPage({
         />
       )}
 
-      <section className="panel-card" aria-label="Salary template filters">
+      <section className="panel-card filter-panel" aria-label="Salary template filters">
         <form className="filter-grid" onSubmit={handleFilterSubmit}>
           <div className="field">
             <label htmlFor={searchId}>Search by name</label>
@@ -227,7 +227,7 @@ export function SalaryTemplatesPage({
         {!loading && templates.length === 0 ? (
           <p className="empty-state">No salary templates match the current filters.</p>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll-records">
             <table className="data-table">
               <thead>
                 <tr>
@@ -252,12 +252,12 @@ export function SalaryTemplatesPage({
                         {template.components.map((c) => c.componentCode).join(", ")}
                       </div>
                     </td>
-                    <td>
+                    <td className="nowrap-cell">
                       <span className={template.isActive ? "status-pill active" : "status-pill inactive"}>
                         {template.isActive ? "ACTIVE" : "INACTIVE"}
                       </span>
                     </td>
-                    <td>
+                    <td className="nowrap-cell">
                       <button
                         type="button"
                         className="secondary-button compact-button"

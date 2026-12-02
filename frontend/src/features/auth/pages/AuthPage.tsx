@@ -13,7 +13,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const notice = registrationNoticeSchema.safeParse(location.state);
   const { api, session, isLoading, sessionNotice, signIn } = useAuth();
   if (isLoading) { return null; }
-  if (session) { return <Navigate to="/workspace" replace />; }
+  if (session) { return <Navigate to="/analytics" replace />; }
 
   return <AuthLayout><section className="auth-card">
     <div className="section-tag"><span className="tag-line" />{registering ? "LET’S GET STARTED" : "GOOD TO SEE YOU AGAIN"}</div>
@@ -28,7 +28,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           navigate("/login", { replace: true, state: { registeredEmail: account.email } });
         } else {
           await signIn(credentials);
-          navigate("/workspace", { replace: true });
+          navigate("/analytics", { replace: true });
         }
       }} />
     <p className="auth-switch">{registering ? "Already have an account?" : "New to ACME?"}{" "}

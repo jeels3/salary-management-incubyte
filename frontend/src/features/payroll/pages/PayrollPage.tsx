@@ -235,6 +235,15 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
     }
   }
 
+  function handleResetFilters() {
+    setDraftFilterYear("");
+    setDraftFilterMonth("");
+    setDraftFilterStatus("");
+    setDraftSearch("");
+    setLoading(true);
+    setAppliedFilters({ page: 1, pageSize: 25 });
+  }
+
   const totalPages = payrollData ? Math.max(1, Math.ceil(payrollData.total / payrollData.pageSize)) : 1;
 
   return (
@@ -253,6 +262,9 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
         <div className="panel-header">
           <h2 id={generateHeadingId}>Generate payroll</h2>
         </div>
+        <p className="panel-helper">
+          Generates or recalculates draft payroll for active employees using actual calendar-day proration. Payday (1–28) is scheduled in the following calendar month.
+        </p>
 
         <form onSubmit={handleGenerate} noValidate>
           <div className="form-grid">
@@ -331,7 +343,7 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
           ) : null}
         </div>
 
-        <form className="filter-grid" onSubmit={handleFilterSubmit}>
+        <form className="filter-grid section-form-block" onSubmit={handleFilterSubmit}>
           <div className="field">
             <label htmlFor={filterYearId}>Period year</label>
             <input
@@ -385,8 +397,11 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
           </div>
 
           <div className="filter-actions">
-            <button type="submit" className="secondary-button inline-button">
+            <button type="submit" className="primary-button inline-button">
               Apply filters
+            </button>
+            <button type="button" className="secondary-button" onClick={handleResetFilters}>
+              Reset
             </button>
           </div>
         </form>
@@ -412,7 +427,7 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
             <p className="directory-summary">
               {payrollData.total} record(s) — {payrollData.draftCount} draft, {payrollData.finalizedCount} finalized
             </p>
-            <div className="table-scroll">
+            <div className="table-scroll table-scroll-records">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -449,17 +464,17 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
                       <td className="mono-cell">
                         {record.netUsd ? `USD ${formatMoneyDisplay(record.netUsd)}` : "FX unavailable"}
                       </td>
-                      <td>
+                      <td className="nowrap-cell">
                         <span
                           className={`status-pill ${
-                            record.status === "FINALIZED" ? "status-active" : "status-inactive"
+                            record.status === "FINALIZED" ? "active" : "draft"
                           }`}
                         >
                           {record.status === "FINALIZED" ? "Finalized" : "Draft"}
                         </span>
                       </td>
-                      <td>
-                        <div className="form-actions">
+                      <td className="nowrap-cell">
+                        <div className="table-actions-row">
                           <Link
                             to={`/payroll/${record.id}`}
                             className="secondary-button compact-button link-button"
@@ -495,10 +510,10 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
             </div>
 
             {totalPages > 1 ? (
-              <div className="form-actions">
+              <div className="pagination-bar">
                 <button
                   type="button"
-                  className="secondary-button compact-button"
+                  className="secondary-button"
                   disabled={payrollData.page <= 1}
                   onClick={() => {
                     setLoading(true);
@@ -507,12 +522,12 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
                 >
                   Previous
                 </button>
-                <span className="directory-summary">
+                <span>
                   Page {payrollData.page} of {totalPages}
                 </span>
                 <button
                   type="button"
-                  className="secondary-button compact-button"
+                  className="secondary-button"
                   disabled={payrollData.page >= totalPages}
                   onClick={() => {
                     setLoading(true);

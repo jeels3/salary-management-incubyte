@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import {
@@ -15,6 +16,18 @@ const metricLabels: Record<AnalyticsMetric, string> = {
   ctc: "CTC",
 };
 
+const categoryLabels: Record<string, string> = {
+  EARNING: "Earning",
+  DEDUCTION: "Deduction",
+  EMPLOYER_CONTRIBUTION: "Employer contribution",
+};
+
+const categoryBadgeClasses: Record<string, string> = {
+  EARNING: "category-badge earning",
+  DEDUCTION: "category-badge deduction",
+  EMPLOYER_CONTRIBUTION: "category-badge contribution",
+};
+
 const defaultFilters: AnalyticsFilters = {
   metric: "gross",
 };
@@ -25,6 +38,7 @@ function formatPeriodValue(year: number, month: number): string {
 
 export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
   const { session, expireSession } = useAuth();
+  const location = useLocation();
 
   const [draftMetric, setDraftMetric] = useState<AnalyticsMetric>("gross");
   const [draftPeriod, setDraftPeriod] = useState("");
@@ -80,7 +94,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api, appliedFilters, expireSession, session]);
+  }, [api, appliedFilters, expireSession, location.key, session]);
 
   function handleApplyFilters(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -144,7 +158,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
     <WorkspaceLayout>
       <div className="page-header-row">
         <div>
-          <span className="section-tag"><span className="tag-line" />COMPENSATION INSIGHTS</span>
+          <span className="section-tag"><span className="tag-line" />COMPENSATION DASHBOARD</span>
           <h1>Salary analytics</h1>
           <p className="workspace-description">
             Analyze USD-normalized compensation totals, averages, medians, trends, and breakdowns across finalized payroll snapshots.
@@ -152,7 +166,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
         </div>
       </div>
 
-      <section className="panel-card" aria-labelledby={filtersHeadingId}>
+      <section className="panel-card filter-panel" aria-labelledby={filtersHeadingId}>
         <div className="panel-header">
           <h2 id={filtersHeadingId}>Analytics filters</h2>
         </div>
@@ -292,7 +306,8 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
         ) : null}
       </section>
 
-      <section className="panel-card" aria-labelledby={summaryHeadingId}>
+      <div className="analytics-records-scroll">
+        <section className="panel-card" aria-labelledby={summaryHeadingId}>
         <div className="panel-header">
           <h2 id={summaryHeadingId}>Compensation summary</h2>
         </div>
@@ -301,34 +316,33 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
           <p className="directory-summary">Loading salary analytics...</p>
         ) : (
           <>
-            <div className="form-grid">
-              <div>
-                <div className="cell-subtext">Headcount (finalized records)</div>
-                <div className="mono-cell">
-                  {report.headcount} ({report.recordCount} records)
-                </div>
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">Headcount (finalized)</div>
+                <div className="kpi-value">{report.headcount}</div>
+                <div className="kpi-sub">{report.recordCount} finalized record(s)</div>
               </div>
-              <div>
-                <div className="cell-subtext">Total {metricLabels[report.metric]} (USD)</div>
-                <div className="mono-cell">{report.totals.selectedMetricUsd} USD</div>
+              <div className="kpi-card">
+                <div className="kpi-label">Total {metricLabels[report.metric]} (USD)</div>
+                <div className="kpi-value">{report.totals.selectedMetricUsd} USD</div>
               </div>
-              <div>
-                <div className="cell-subtext">Average {metricLabels[report.metric]}</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Average {metricLabels[report.metric]}</div>
+                <div className="kpi-value">
                   {report.averageUsd ? `${report.averageUsd} USD` : "N/A"}
                 </div>
               </div>
-              <div>
-                <div className="cell-subtext">Median {metricLabels[report.metric]}</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Median {metricLabels[report.metric]}</div>
+                <div className="kpi-value">
                   {report.medianUsd ? `${report.medianUsd} USD` : "N/A"}
                 </div>
               </div>
-              <div>
-                <div className="cell-subtext">Min / Max {metricLabels[report.metric]}</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Min / Max {metricLabels[report.metric]}</div>
+                <div className="kpi-value">
                   {report.minUsd && report.maxUsd
-                    ? `${report.minUsd} USD – ${report.maxUsd} USD`
+                    ? `${report.minUsd} – ${report.maxUsd} USD`
                     : "N/A"}
                 </div>
               </div>
@@ -426,15 +440,22 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
                         <td className="mono-cell">{bucket.label}</td>
                         <td className="mono-cell">{bucket.count}</td>
                         <td>
-                          <div
-                            style={{
-                              width: `${Math.round((bucket.count / maxBucketCount) * 100)}%`,
-                              minWidth: bucket.count > 0 ? "8px" : "0",
-                              height: "10px",
-                              borderRadius: "999px",
-                              backgroundColor: "var(--accent)",
-                            }}
-                          />
+                          <div className="distribution-cell">
+                            <div className="distribution-track">
+                              <div
+                                className="distribution-fill"
+                                style={{
+                                  width: `${Math.round((bucket.count / maxBucketCount) * 100)}%`,
+                                  minWidth: bucket.count > 0 ? "6px" : "0",
+                                }}
+                              />
+                            </div>
+                            <span className="distribution-value">
+                              {report.recordCount > 0
+                                ? `${Math.round((bucket.count / report.recordCount) * 100)}%`
+                                : "0%"}
+                            </span>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -485,51 +506,57 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
             {report.byCountry.length === 0 && report.byDepartment.length === 0 ? (
               <p className="directory-summary">No group breakdowns available.</p>
             ) : (
-              <div className="form-grid">
-                <div className="table-scroll">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Country</th>
-                        <th>Headcount</th>
-                        <th>Total USD</th>
-                        <th>Average USD</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.byCountry.map((group) => (
-                        <tr key={group.key}>
-                          <td>{group.key}</td>
-                          <td className="mono-cell">{group.headcount}</td>
-                          <td className="mono-cell">{group.totalUsd}</td>
-                          <td className="mono-cell">{group.averageUsd}</td>
+              <div className="breakdown-grid">
+                <div>
+                  <h3 className="breakdown-panel-title">By country</h3>
+                  <div className="table-scroll">
+                    <table className="data-table data-table-compact">
+                      <thead>
+                        <tr>
+                          <th>Country</th>
+                          <th>Headcount</th>
+                          <th>Total USD</th>
+                          <th>Average USD</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {report.byCountry.map((group) => (
+                          <tr key={group.key}>
+                            <td><strong>{group.key}</strong></td>
+                            <td className="mono-cell">{group.headcount}</td>
+                            <td className="mono-cell">{group.totalUsd}</td>
+                            <td className="mono-cell">{group.averageUsd}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
 
-                <div className="table-scroll">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Department</th>
-                        <th>Headcount</th>
-                        <th>Total USD</th>
-                        <th>Average USD</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.byDepartment.map((group) => (
-                        <tr key={group.key}>
-                          <td>{group.key}</td>
-                          <td className="mono-cell">{group.headcount}</td>
-                          <td className="mono-cell">{group.totalUsd}</td>
-                          <td className="mono-cell">{group.averageUsd}</td>
+                <div>
+                  <h3 className="breakdown-panel-title">By department</h3>
+                  <div className="table-scroll">
+                    <table className="data-table data-table-compact">
+                      <thead>
+                        <tr>
+                          <th>Department</th>
+                          <th>Headcount</th>
+                          <th>Total USD</th>
+                          <th>Average USD</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {report.byDepartment.map((group) => (
+                          <tr key={group.key}>
+                            <td><strong>{group.key}</strong></td>
+                            <td className="mono-cell">{group.headcount}</td>
+                            <td className="mono-cell">{group.totalUsd}</td>
+                            <td className="mono-cell">{group.averageUsd}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
@@ -555,8 +582,12 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
                     {report.byComponent.map((comp) => (
                       <tr key={`${comp.componentCode}-${comp.category}`}>
                         <td className="mono-cell">{comp.componentCode}</td>
-                        <td>{comp.componentName}</td>
-                        <td>{comp.category}</td>
+                        <td><strong>{comp.componentName}</strong></td>
+                        <td className="nowrap-cell">
+                          <span className={categoryBadgeClasses[comp.category] ?? "category-badge"}>
+                            {categoryLabels[comp.category] ?? comp.category}
+                          </span>
+                        </td>
                         <td className="mono-cell">{comp.recordCount}</td>
                         <td className="mono-cell">{comp.totalUsd}</td>
                       </tr>
@@ -568,6 +599,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
           </section>
         </>
       ) : null}
+      </div>
     </WorkspaceLayout>
   );
 }

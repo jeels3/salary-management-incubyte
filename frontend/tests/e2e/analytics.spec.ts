@@ -22,7 +22,7 @@ test("view salary analytics end-to-end: protect, normalize mixed currencies to U
 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page).toHaveURL(/\/analytics$/);
 
   const loginRes = await page.request.post("/api/auth/login", { data: { email: hrEmail, password } });
   expect(loginRes.ok()).toBe(true);

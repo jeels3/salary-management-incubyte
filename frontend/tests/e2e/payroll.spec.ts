@@ -21,7 +21,7 @@ test("manage monthly payroll end-to-end: protect, validate payday 1-28, prorate 
 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page).toHaveURL(/\/analytics$/);
 
   const loginRes = await page.request.post("/api/auth/login", {
     data: { email: hrEmail, password },
@@ -95,6 +95,8 @@ test("manage monthly payroll end-to-end: protect, validate payday 1-28, prorate 
   await expect(generateSection.getByRole("status")).toContainText("2026-05-05");
 
   const recordsSection = page.getByRole("region", { name: "Payroll records" });
+  await recordsSection.getByLabel("Search employee").fill(`EMP-PAY-${suffix}`);
+  await recordsSection.getByRole("button", { name: "Apply filters" }).click();
   const empRow = recordsSection.getByRole("row", { name: new RegExp(`EMP-PAY-${suffix}`) });
   await expect(empRow).toBeVisible();
   await expect(empRow).toContainText("15 / 30");

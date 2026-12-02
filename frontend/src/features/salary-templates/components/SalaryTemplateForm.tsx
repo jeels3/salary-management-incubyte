@@ -175,7 +175,12 @@ export function SalaryTemplateForm({
   return (
     <section className="panel-card" aria-labelledby={headingId}>
       <div className="panel-header">
-        <h2 id={headingId}>{isEditing ? "Edit salary template" : "Add salary template"}</h2>
+        <div>
+          <h2 id={headingId}>{isEditing ? "Edit salary template" : "Add salary template"}</h2>
+          <p className="panel-helper" style={{ marginTop: "4px", marginBottom: 0 }}>
+            Combine active components (including BASIC), tune default values, and preview monthly totals.
+          </p>
+        </div>
         <button type="button" className="secondary-button" onClick={onCancel} disabled={pending}>
           Cancel
         </button>

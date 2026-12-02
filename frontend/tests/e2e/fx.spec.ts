@@ -27,7 +27,7 @@ test("manage currencies and FX rates end-to-end: protect, add currency, validate
 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page).toHaveURL(/\/analytics$/);
 
   await page.getByRole("link", { name: "FX Rates", exact: true }).click();
   await expect(page).toHaveURL(/\/fx-rates$/);

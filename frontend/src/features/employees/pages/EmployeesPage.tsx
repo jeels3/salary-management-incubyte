@@ -140,7 +140,7 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
         />
       )}
 
-      <section className="panel-card" aria-label="Employee filters">
+      <section className="panel-card filter-panel" aria-label="Employee filters">
         <form className="filter-grid" onSubmit={handleFilterSubmit}>
           <div className="field">
             <label htmlFor={searchId}>Search by name or ID</label>
@@ -246,7 +246,7 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
         {!loading && items.length === 0 ? (
           <p className="empty-state">No employees match the current filters.</p>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll-records">
             <table className="data-table">
               <thead>
                 <tr>
@@ -271,13 +271,13 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
                     </td>
                     <td>{employee.department}</td>
                     <td>{employee.country}</td>
-                    <td>{employmentTypeLabels[employee.employmentType]}</td>
-                    <td>
+                    <td className="nowrap-cell">{employmentTypeLabels[employee.employmentType]}</td>
+                    <td className="nowrap-cell">
                       <span className={employee.status === "ACTIVE" ? "status-pill active" : "status-pill inactive"}>
                         {employee.status}
                       </span>
                     </td>
-                    <td>{employee.joiningDate}</td>
+                    <td className="mono-cell">{employee.joiningDate}</td>
                   </tr>
                 ))}
               </tbody>

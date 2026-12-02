@@ -268,217 +268,228 @@ export function FxRatesPage({ api }: { api: FxApi }) {
         </div>
       ) : null}
 
-      <section className="panel-card" aria-labelledby={currencySectionHeadingId}>
-        <div className="panel-header">
-          <h2 id={currencySectionHeadingId}>Supported currencies</h2>
-        </div>
+      <div className="fx-top-grid">
+        <section className="panel-card" aria-labelledby={currencySectionHeadingId}>
+          <div className="panel-header">
+            <h2 id={currencySectionHeadingId}>Supported currencies</h2>
+          </div>
+          <p className="panel-helper">
+            Enable currencies for salary packages and payroll. USD is the reporting base currency.
+          </p>
 
-        <form onSubmit={handleCreateCurrency} noValidate>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor={currencyCodeId}>Currency code</label>
-              <input
-                id={currencyCodeId}
-                type="text"
-                maxLength={3}
-                value={currencyCode}
-                onChange={(event) => setCurrencyCode(event.target.value.toUpperCase())}
-                placeholder="SGD"
-              />
+          <form onSubmit={handleCreateCurrency} className="section-form-block" noValidate>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor={currencyCodeId}>Currency code</label>
+                <input
+                  id={currencyCodeId}
+                  type="text"
+                  maxLength={3}
+                  value={currencyCode}
+                  onChange={(event) => setCurrencyCode(event.target.value.toUpperCase())}
+                  placeholder="SGD"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={currencyNameId}>Currency name</label>
+                <input
+                  id={currencyNameId}
+                  type="text"
+                  maxLength={80}
+                  value={currencyName}
+                  onChange={(event) => setCurrencyName(event.target.value)}
+                  placeholder="Singapore Dollar"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={decimalPrecisionId}>Decimal precision</label>
+                <select
+                  id={decimalPrecisionId}
+                  value={decimalPrecision}
+                  onChange={(event) => setDecimalPrecision(event.target.value)}
+                >
+                  <option value="0">0 decimals</option>
+                  <option value="1">1 decimal</option>
+                  <option value="2">2 decimals</option>
+                  <option value="3">3 decimals</option>
+                  <option value="4">4 decimals</option>
+                </select>
+              </div>
             </div>
 
-            <div className="field">
-              <label htmlFor={currencyNameId}>Currency name</label>
-              <input
-                id={currencyNameId}
-                type="text"
-                maxLength={80}
-                value={currencyName}
-                onChange={(event) => setCurrencyName(event.target.value)}
-                placeholder="Singapore Dollar"
-              />
+            <div className="form-actions">
+              <button type="submit" className="primary-button inline-button" disabled={currencySubmitting}>
+                {currencySubmitting ? "Adding currency..." : "Add currency"}
+              </button>
             </div>
+          </form>
 
-            <div className="field">
-              <label htmlFor={decimalPrecisionId}>Decimal precision</label>
-              <select
-                id={decimalPrecisionId}
-                value={decimalPrecision}
-                onChange={(event) => setDecimalPrecision(event.target.value)}
-              >
-                <option value="0">0 decimals</option>
-                <option value="1">1 decimal</option>
-                <option value="2">2 decimals</option>
-                <option value="3">3 decimals</option>
-                <option value="4">4 decimals</option>
-              </select>
+          {currencyError ? (
+            <div role="alert" className="form-alert">
+              {currencyError}
             </div>
-          </div>
+          ) : null}
+          {currencySuccess ? <div className="form-success">{currencySuccess}</div> : null}
 
-          <div className="form-actions">
-            <button type="submit" className="primary-button inline-button" disabled={currencySubmitting}>
-              {currencySubmitting ? "Adding currency..." : "Add currency"}
-            </button>
-          </div>
-        </form>
-
-        {currencyError ? (
-          <div role="alert" className="form-alert">
-            {currencyError}
-          </div>
-        ) : null}
-        {currencySuccess ? <div className="form-success">{currencySuccess}</div> : null}
-
-        {loading ? (
-          <p className="directory-summary">Loading currencies...</p>
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Name</th>
-                  <th>Precision</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {currencies.map((currency) => (
-                  <tr key={currency.code}>
-                    <td className="mono-cell">{currency.code}</td>
-                    <td>{currency.name}</td>
-                    <td>{currency.decimalPrecision}</td>
-                    <td>
-                      <span
-                        className={`status-pill ${
-                          currency.isActive ? "status-active" : "status-inactive"
-                        }`}
-                      >
-                        {currency.isActive ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="secondary-button compact-button"
-                        disabled={currency.code === "USD" || togglingCode === currency.code}
-                        onClick={() => handleToggleCurrency(currency)}
-                      >
-                        {currency.code === "USD"
-                          ? "Base currency"
-                          : togglingCode === currency.code
-                            ? "Updating..."
-                            : currency.isActive
-                              ? "Deactivate"
-                              : "Activate"}
-                      </button>
-                    </td>
+          {loading ? (
+            <p className="directory-summary">Loading currencies...</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="data-table data-table-compact">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Precision</th>
+                    <th>Status</th>
+                    <th>Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {currencies.map((currency) => (
+                    <tr key={currency.code}>
+                      <td className="mono-cell">{currency.code}</td>
+                      <td>{currency.name}</td>
+                      <td className="mono-cell">{currency.decimalPrecision}</td>
+                      <td className="nowrap-cell">
+                        <span
+                          className={`status-pill ${
+                            currency.isActive ? "active" : "inactive"
+                          }`}
+                        >
+                          {currency.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+                      <td className="nowrap-cell">
+                        <button
+                          type="button"
+                          className="secondary-button compact-button"
+                          disabled={currency.code === "USD" || togglingCode === currency.code}
+                          onClick={() => handleToggleCurrency(currency)}
+                        >
+                          {currency.code === "USD"
+                            ? "Base currency"
+                            : togglingCode === currency.code
+                              ? "Updating..."
+                              : currency.isActive
+                                ? "Deactivate"
+                                : "Activate"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="panel-card" aria-labelledby={rateSectionHeadingId}>
+          <div className="panel-header">
+            <h2 id={rateSectionHeadingId}>Exchange rates</h2>
           </div>
-        )}
-      </section>
+          <p className="panel-helper">
+            Enter local currency units per 1 USD (e.g., 1 USD = 85.00 INR). Recorded effective-dated rates are immutable.
+          </p>
 
-      <section className="panel-card" aria-labelledby={rateSectionHeadingId}>
-        <div className="panel-header">
-          <h2 id={rateSectionHeadingId}>Exchange rates</h2>
-        </div>
+          <form onSubmit={handleCreateRate} className="section-form-block" noValidate>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor={rateCurrencyId}>Currency</label>
+                <select
+                  id={rateCurrencyId}
+                  value={rateCurrencyCode}
+                  onChange={(event) => setRateCurrencyCode(event.target.value)}
+                >
+                  {activeNonUsdCurrencies.map((currency) => (
+                    <option key={currency.code} value={currency.code}>
+                      {currency.code} — {currency.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-        <form onSubmit={handleCreateRate} noValidate>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor={rateCurrencyId}>Currency</label>
-              <select
-                id={rateCurrencyId}
-                value={rateCurrencyCode}
-                onChange={(event) => setRateCurrencyCode(event.target.value)}
+              <div className="field">
+                <label htmlFor={ratePerUsdId}>Rate per USD</label>
+                <input
+                  id={ratePerUsdId}
+                  type="text"
+                  inputMode="decimal"
+                  value={ratePerUsd}
+                  onChange={(event) => setRatePerUsd(event.target.value)}
+                  placeholder="85.000000"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={rateDateId}>Effective date</label>
+                <input
+                  id={rateDateId}
+                  type="date"
+                  value={rateEffectiveDate}
+                  onChange={(event) => setRateEffectiveDate(event.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="primary-button inline-button"
+                disabled={rateSubmitting || activeNonUsdCurrencies.length === 0}
               >
-                {activeNonUsdCurrencies.map((currency) => (
-                  <option key={currency.code} value={currency.code}>
-                    {currency.code} — {currency.name}
-                  </option>
-                ))}
-              </select>
+                {rateSubmitting ? "Saving rate..." : "Save rate"}
+              </button>
             </div>
+          </form>
 
-            <div className="field">
-              <label htmlFor={ratePerUsdId}>Rate per USD</label>
-              <input
-                id={ratePerUsdId}
-                type="text"
-                inputMode="decimal"
-                value={ratePerUsd}
-                onChange={(event) => setRatePerUsd(event.target.value)}
-                placeholder="85.000000"
-              />
+          {rateError ? (
+            <div role="alert" className="form-alert">
+              {rateError}
             </div>
+          ) : null}
+          {rateSuccess ? <div className="form-success">{rateSuccess}</div> : null}
 
-            <div className="field">
-              <label htmlFor={rateDateId}>Effective date</label>
-              <input
-                id={rateDateId}
-                type="date"
-                value={rateEffectiveDate}
-                onChange={(event) => setRateEffectiveDate(event.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="primary-button inline-button"
-              disabled={rateSubmitting || activeNonUsdCurrencies.length === 0}
-            >
-              {rateSubmitting ? "Saving rate..." : "Save rate"}
-            </button>
-          </div>
-        </form>
-
-        {rateError ? (
-          <div role="alert" className="form-alert">
-            {rateError}
-          </div>
-        ) : null}
-        {rateSuccess ? <div className="form-success">{rateSuccess}</div> : null}
-
-        {loading ? (
-          <p className="directory-summary">Loading exchange rates...</p>
-        ) : fxRates.length === 0 ? (
-          <p className="directory-summary">No FX rates recorded yet.</p>
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Currency</th>
-                  <th>Rate per USD</th>
-                  <th>Effective date</th>
-                  <th>Recorded</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fxRates.map((rate) => (
-                  <tr key={rate.id}>
-                    <td className="mono-cell">{rate.currencyCode}</td>
-                    <td className="mono-cell">{rate.ratePerUsd}</td>
-                    <td className="mono-cell">{rate.effectiveDate}</td>
-                    <td className="mono-cell">{rate.createdAt.slice(0, 10)}</td>
+          {loading ? (
+            <p className="directory-summary">Loading exchange rates...</p>
+          ) : fxRates.length === 0 ? (
+            <p className="directory-summary">No FX rates recorded yet.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="data-table data-table-compact">
+                <thead>
+                  <tr>
+                    <th>Currency</th>
+                    <th>Rate per USD</th>
+                    <th>Effective date</th>
+                    <th>Recorded</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {fxRates.map((rate) => (
+                    <tr key={rate.id}>
+                      <td className="mono-cell">{rate.currencyCode}</td>
+                      <td className="mono-cell">{rate.ratePerUsd}</td>
+                      <td className="mono-cell">{rate.effectiveDate}</td>
+                      <td className="mono-cell">{rate.createdAt.slice(0, 10)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
 
       <section className="panel-card" aria-labelledby={convertSectionHeadingId}>
         <div className="panel-header">
           <h2 id={convertSectionHeadingId}>USD conversion tester</h2>
         </div>
+        <p className="panel-helper">
+          Check how local amounts convert to USD using the latest rate effective on or before the selected as-of date.
+        </p>
 
         <form onSubmit={handleConvert} noValidate>
           <div className="form-grid">
@@ -528,13 +539,17 @@ export function FxRatesPage({ api }: { api: FxApi }) {
         </form>
 
         {convertError ? (
-          <div role="alert" className="form-alert">
+          <div role="alert" className="form-alert" style={{ marginTop: "16px", marginBottom: 0 }}>
             {convertError}
           </div>
         ) : null}
 
         {convertResult ? (
-          <div role="status" className={convertResult.result.conversionAvailable ? "form-success" : "form-alert"}>
+          <div
+            role="status"
+            style={{ marginTop: "16px", marginBottom: 0 }}
+            className={convertResult.result.conversionAvailable ? "form-success" : "form-alert"}
+          >
             {convertResult.result.conversionAvailable
               ? `${convertResult.result.usdAmount} USD (from ${convertResult.amount} ${convertResult.currencyCode} at rate ${convertResult.result.appliedFxRate} effective ${convertResult.result.effectiveDate})`
               : `USD conversion is unavailable for ${convertResult.currencyCode} as of ${convertResult.asOf} because no effective FX rate exists on or before that date.`}

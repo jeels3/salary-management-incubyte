@@ -17,7 +17,7 @@ test("assign template with overrides, create first-of-month revision, and query 
 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page).toHaveURL(/\/analytics$/);
 
   await page.getByRole("link", { name: "Components", exact: true }).click();
   const compDir = page.getByRole("region", { name: "Salary components directory" });

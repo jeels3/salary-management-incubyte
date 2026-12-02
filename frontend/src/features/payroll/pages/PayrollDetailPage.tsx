@@ -9,6 +9,18 @@ import {
   type PayrollRecord,
 } from "../schemas/payroll.schemas";
 
+const categoryLabels: Record<string, string> = {
+  EARNING: "Earning",
+  DEDUCTION: "Deduction",
+  EMPLOYER_CONTRIBUTION: "Employer contribution",
+};
+
+const categoryBadgeClasses: Record<string, string> = {
+  EARNING: "category-badge earning",
+  DEDUCTION: "category-badge deduction",
+  EMPLOYER_CONTRIBUTION: "category-badge contribution",
+};
+
 export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   const { id = "" } = useParams();
   const { session, expireSession } = useAuth();
@@ -127,11 +139,14 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
 
   return (
     <WorkspaceLayout>
+      <div className="back-row">
+        <Link to="/payroll" className="back-link">
+          ← Back to payroll
+        </Link>
+      </div>
       <div className="page-header-row">
         <div>
-          <Link to="/payroll" className="table-link">
-            Back to payroll
-          </Link>
+          <span className="section-tag"><span className="tag-line" />PAYROLL RECORD</span>
           <h1>
             {record
               ? `${record.employeeNameSnapshot} (${record.employeeCodeSnapshot})`
@@ -147,7 +162,7 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
         {record ? (
           <span
             className={`status-pill ${
-              record.status === "FINALIZED" ? "status-active" : "status-inactive"
+              record.status === "FINALIZED" ? "active" : "draft"
             }`}
           >
             {record.status === "FINALIZED" ? "Finalized" : "Draft"}
@@ -172,51 +187,57 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
         <>
           <section className="panel-card" aria-label="Payroll summary">
             <h2>Summary</h2>
-            <div className="form-grid">
-              <div>
-                <div className="cell-subtext">Gross salary</div>
-                <div className="mono-cell">
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">Gross salary</div>
+                <div className="kpi-value">
                   {record.currencyCode} {formatMoneyDisplay(record.grossAmount)}
-                  {record.grossUsd ? ` (USD ${formatMoneyDisplay(record.grossUsd)})` : " (USD FX unavailable)"}
+                </div>
+                <div className="kpi-sub">
+                  {record.grossUsd ? `USD ${formatMoneyDisplay(record.grossUsd)}` : "USD FX unavailable"}
                 </div>
               </div>
-              <div>
-                <div className="cell-subtext">Deductions</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Deductions</div>
+                <div className="kpi-value">
                   {record.currencyCode} {formatMoneyDisplay(record.deductionsAmount)}
                 </div>
               </div>
-              <div>
-                <div className="cell-subtext">Net salary</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Net salary</div>
+                <div className="kpi-value">
                   {record.currencyCode} {formatMoneyDisplay(record.netAmount)}
-                  {record.netUsd ? ` (USD ${formatMoneyDisplay(record.netUsd)})` : ""}
                 </div>
+                {record.netUsd ? (
+                  <div className="kpi-sub">USD {formatMoneyDisplay(record.netUsd)}</div>
+                ) : null}
               </div>
-              <div>
-                <div className="cell-subtext">Employer contributions</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Employer contributions</div>
+                <div className="kpi-value">
                   {record.currencyCode} {formatMoneyDisplay(record.employerContributionsAmount)}
                 </div>
               </div>
-              <div>
-                <div className="cell-subtext">Simplified CTC</div>
-                <div className="mono-cell">
+              <div className="kpi-card">
+                <div className="kpi-label">Simplified CTC</div>
+                <div className="kpi-value">
                   {record.currencyCode} {formatMoneyDisplay(record.ctcAmount)}
-                  {record.ctcUsd ? ` (USD ${formatMoneyDisplay(record.ctcUsd)})` : ""}
                 </div>
+                {record.ctcUsd ? (
+                  <div className="kpi-sub">USD {formatMoneyDisplay(record.ctcUsd)}</div>
+                ) : null}
               </div>
-              <div>
-                <div className="cell-subtext">Payday &amp; FX</div>
-                <div className="mono-cell">
-                  {record.paydayDate} •{" "}
+              <div className="kpi-card">
+                <div className="kpi-label">Payday &amp; FX</div>
+                <div className="kpi-value">{record.paydayDate}</div>
+                <div className="kpi-sub">
                   {record.appliedFxRate ? `1 USD = ${record.appliedFxRate} ${record.currencyCode}` : "No FX rate"}
                 </div>
               </div>
             </div>
 
             {record.status === "DRAFT" ? (
-              <form onSubmit={handleUpdatePayday} className="form-actions" noValidate>
+              <form onSubmit={handleUpdatePayday} className="draft-toolbar" noValidate>
                 <div className="field">
                   <label htmlFor={paydayId}>Payday (1-28)</label>
                   <input
@@ -248,7 +269,7 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
                 </button>
               </form>
             ) : (
-              <p className="directory-summary">
+              <p className="directory-summary" style={{ marginBottom: 0 }}>
                 Finalized at {record.finalizedAt?.slice(0, 10) ?? ""}. Finalized payroll records are immutable.
               </p>
             )}
@@ -275,14 +296,18 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
                   {record.components.map((component) => (
                     <tr key={component.id}>
                       <td className="mono-cell">{component.componentCode}</td>
-                      <td>{component.componentName}</td>
-                      <td>{component.category}</td>
-                      <td>
+                      <td><strong>{component.componentName}</strong></td>
+                      <td className="nowrap-cell">
+                        <span className={categoryBadgeClasses[component.category] ?? "category-badge"}>
+                          {categoryLabels[component.category] ?? component.category}
+                        </span>
+                      </td>
+                      <td className="nowrap-cell">
                         {component.calculationType === "FIXED"
                           ? "Fixed"
                           : `Percent of ${component.percentageBasis ?? "BASIC"}`}
                       </td>
-                      <td>{component.isProratable ? "Yes" : "No"}</td>
+                      <td className="nowrap-cell">{component.isProratable ? "Yes" : "No"}</td>
                       <td className="mono-cell">{component.configuredValue}</td>
                       <td className="mono-cell">{formatMoneyDisplay(component.baseAmount)}</td>
                       <td className="mono-cell">

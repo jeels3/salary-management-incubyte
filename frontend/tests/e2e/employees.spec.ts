@@ -20,7 +20,7 @@ test("manage employees end-to-end: protect, create, duplicate error, search/filt
 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page).toHaveURL(/\/analytics$/);
 
   await page.getByRole("link", { name: "Employees" }).click();
   await expect(page).toHaveURL(/\/employees$/);

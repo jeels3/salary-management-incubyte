@@ -21,7 +21,7 @@ test("manage salary templates end-to-end: protect, build bundle, live FR-05 prev
 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page).toHaveURL(/\/analytics$/);
 
   await page.getByRole("link", { name: "Components", exact: true }).click();
   await expect(page).toHaveURL(/\/salary-components$/);

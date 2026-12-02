@@ -332,6 +332,9 @@ export function EmployeeSalarySection({
       <div className="panel-header">
         <div>
           <h2 id={sectionHeadingId}>Salary and revisions</h2>
+          <p className="panel-helper" style={{ marginTop: "4px", marginBottom: 0 }}>
+            Assign a template or custom structure, schedule first-of-month revisions, and look up applicable pay for any date.
+          </p>
           {employee.status === "INACTIVE" && (
             <p className="cell-subtext">Inactive employees cannot receive new salary revisions.</p>
           )}
@@ -611,11 +614,23 @@ export function EmployeeSalarySection({
                     )}
                 </div>
               </div>
-              <div className="structure-totals-line">
-                <span>Gross: <strong>{structure.currencyCode} {structure.totals.gross}</strong></span>
-                <span>Deductions: <strong>{structure.currencyCode} {structure.totals.deductions}</strong></span>
-                <span>Net: <strong>{structure.currencyCode} {structure.totals.net}</strong></span>
-                <span>CTC: <strong>{structure.currencyCode} {structure.totals.ctc}</strong></span>
+              <div className="kpi-grid" style={{ marginBottom: "10px" }}>
+                <div className="kpi-card">
+                  <div className="kpi-label">Gross</div>
+                  <div className="kpi-value">{structure.currencyCode} {structure.totals.gross}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-label">Deductions</div>
+                  <div className="kpi-value">{structure.currencyCode} {structure.totals.deductions}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-label">Net</div>
+                  <div className="kpi-value">{structure.currencyCode} {structure.totals.net}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-label">CTC</div>
+                  <div className="kpi-value">{structure.currencyCode} {structure.totals.ctc}</div>
+                </div>
               </div>
               <div className="cell-subtext">
                 {structure.components

@@ -21,6 +21,12 @@ const categoryLabels: Record<ComponentCategory, string> = {
   EMPLOYER_CONTRIBUTION: "Employer contribution",
 };
 
+const categoryBadgeClasses: Record<ComponentCategory, string> = {
+  EARNING: "category-badge earning",
+  DEDUCTION: "category-badge deduction",
+  EMPLOYER_CONTRIBUTION: "category-badge contribution",
+};
+
 const defaultFilters: SalaryComponentFilters = {
   search: "",
 };
@@ -151,7 +157,7 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
         />
       )}
 
-      <section className="panel-card" aria-label="Salary component filters">
+      <section className="panel-card filter-panel" aria-label="Salary component filters">
         <form className="filter-grid" onSubmit={handleFilterSubmit}>
           <div className="field">
             <label htmlFor={searchId}>Search by code or name</label>
@@ -238,7 +244,7 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
         {!loading && components.length === 0 ? (
           <p className="empty-state">No salary components match the current filters.</p>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll-records">
             <table className="data-table">
               <thead>
                 <tr>
@@ -259,15 +265,19 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
                       <strong>{component.name}</strong>
                       {component.description && <div className="cell-subtext">{component.description}</div>}
                     </td>
-                    <td>{categoryLabels[component.category]}</td>
-                    <td>{formatCalculation(component)}</td>
-                    <td>{component.isProratable ? "Proratable" : "Full month"}</td>
-                    <td>
+                    <td className="nowrap-cell">
+                      <span className={categoryBadgeClasses[component.category]}>
+                        {categoryLabels[component.category]}
+                      </span>
+                    </td>
+                    <td className="mono-cell">{formatCalculation(component)}</td>
+                    <td className="nowrap-cell">{component.isProratable ? "Proratable" : "Full month"}</td>
+                    <td className="nowrap-cell">
                       <span className={component.isActive ? "status-pill active" : "status-pill inactive"}>
                         {component.isActive ? "ACTIVE" : "INACTIVE"}
                       </span>
                     </td>
-                    <td>
+                    <td className="nowrap-cell">
                       <button
                         type="button"
                         className="secondary-button compact-button"
