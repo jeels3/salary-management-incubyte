@@ -21,4 +21,4 @@ Commands run from `backend/`:
 - `npm run test:integration` with `TEST_DATABASE_URL`: 3 files, 7 tests passed (including 2 tests in `tests/integration/salary-components.test.ts`).
 - `git diff --check`: passed.
 
-Limitations: ESLint is not configured in `backend/`; React UI for salary components is not yet implemented.
+Limitations: ESLint is not configured in `backend/`. Frontend salary components UI (`frontend/src/features/salary-components/*`) is implemented and verified with Playwright E2E (`desktop` and `mobile`), ESLint, TypeScript, and Vite production build against the running local servers (`E2E_REUSE_SERVER=1`).

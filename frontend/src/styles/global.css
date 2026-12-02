@@ -448,3 +448,31 @@ select {
     padding: 18px;
   }
 }
+
+
+.checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 28px;
+  margin: 4px 0 18px;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: .9375rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.compact-button {
+  min-height: 36px;
+  padding: 6px 14px;
+}

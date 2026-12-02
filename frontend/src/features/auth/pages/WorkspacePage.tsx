@@ -38,6 +38,17 @@ export function WorkspacePage() {
             Open employee directory
           </Link>
         </section>
+
+        <section className="account-card" aria-labelledby="components-card-heading">
+          <div className="account-card-heading">
+            <div className="account-avatar" aria-hidden="true">SC</div>
+            <div><h2 id="components-card-heading">Salary components</h2><span>Earnings, deductions &amp; benefits</span></div>
+          </div>
+          <p className="card-copy">Configure fixed and percentage components, calculation bases, currencies, and proration rules.</p>
+          <Link to="/salary-components" className="primary-button inline-button link-button">
+            Open salary components
+          </Link>
+        </section>
       </div>
     </WorkspaceLayout>
   );
