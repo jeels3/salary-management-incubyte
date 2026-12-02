@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import {
   salaryCalculationResponseSchema,
   salaryTemplateListResponseSchema,
@@ -20,13 +20,6 @@ export class SalaryTemplateApiError extends Error {
   }
 }
 
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string().optional(),
-  }),
-});
-
 const errorMessages: Record<string, string> = {
   TEMPLATE_NAME_ALREADY_EXISTS: "A salary template with this name already exists.",
   TEMPLATE_NOT_FOUND: "This salary template could not be found.",
@@ -42,17 +35,6 @@ const errorMessages: Record<string, string> = {
   INVALID_REQUEST: "Please check the entered template details and try again.",
   INVALID_SESSION: "Your session has expired. Please sign in again.",
 };
-
-async function readApiResponse(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = errorSchema.safeParse(payload);
-    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
-    const message = errorMessages[code] ?? "Something went wrong. Please try again.";
-    throw new SalaryTemplateApiError(response.status, code, message);
-  }
-  return payload;
-}
 
 export function salaryTemplateErrorMessage(error: unknown): string {
   return error instanceof SalaryTemplateApiError
@@ -84,28 +66,11 @@ function toComponentsPayload(items: SalaryTemplateDraftItem[]) {
 }
 
 export function createSalaryTemplateApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
-    let response: Response;
-    try {
-      response = await fetchRequest(url, {
-        ...init,
-        headers: {
-          ...(init.body ? { "Content-Type": "application/json" } : {}),
-          ...init.headers,
-        },
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-    } catch {
-      throw new SalaryTemplateApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
-    }
-    const payload = await readApiResponse(response);
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      throw new SalaryTemplateApiError(502, "UNEXPECTED_RESPONSE", "We received an unexpected response. Please try again.");
-    }
-    return parsed.data;
-  }
+  const request = createApiClient({
+    fetchRequest,
+    errorMessages,
+    createError: (status, code, message) => new SalaryTemplateApiError(status, code, message),
+  });
 
   return {
     async list(filters: SalaryTemplateFilters = {}) {

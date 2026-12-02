@@ -1,5 +1,22 @@
 # Frontend authentication
 
+## Shared frontend API client, 2026-12-02
+
+The user requested a common frontend API method and then authorized implementation: "Implement this generic component functionality". Extracted the repeated request logic from authentication, employees, salary components, salary templates, salary structures, payroll, FX and analytics into `frontend/src/shared/api/api-client.ts`. This supports maintainability across FR-01 through FR-09, preserving BR-64/BR-69 and AC-09.1 through AC-09.5 session behavior and the subsequent approved cookie-persistence update below.
+
+Chose a small function returning a typed `request<T>()`, using existing fetch and Zod dependencies. Feature modules retain endpoint/query/body construction, schemas, error classes and messages. A new dependency or base-class hierarchy was unnecessary. Cookie credentials and `cache: "no-store"` are centralized. Invalid success responses, including malformed JSON, now consistently produce a safe `UNEXPECTED_RESPONSE` error with status 502. Server messages are not displayed; HTTP status is preserved for unauthorized-response handling. Logout still accepts an empty 204 response. This helper is for the current JSON endpoints.
+
+TDD evidence: wrote the payroll invalid-success browser scenario first. `node node_modules/@playwright/test/cli.js test tests/e2e/api-client.spec.ts --project=desktop` failed on the expected message assertion (generic fallback instead of the response-validation message). After introducing the helper and migrating payroll, the same test passed. Migrated the remaining modules and added browser regression scenarios for malformed JSON, network errors, unknown server errors, non-JSON 401 responses, normalized login JSON and 204 logout. Test sessions use an explicit browser clock and synthetic account.
+
+Verification:
+
+- `npm run typecheck`, `npm run lint` and `npm run build`: passed.
+- `node node_modules/@playwright/test/cli.js test tests/e2e/api-client.spec.ts`: 16 passed across desktop/mobile, using intercepted synthetic responses.
+- `node node_modules/@playwright/test/cli.js test --config .verification-api-client.playwright.config.ts`: 32 passed across desktop/mobile in 1.6 minutes, including all existing real backend/PostgreSQL workflow tests. Used `E2E_DATABASE_URL` for the dedicated `acme_salary_e2e` database. Temporary Playwright/Vite configs ran servers on 3001/5174 because the development servers occupied 3000/5173; those configs were removed afterward. With the normal ports available, the retained suite runs using `npm run test:e2e` and the documented test-database environment variable.
+- Playwright initially encountered the occupied default port and sandbox `spawn EPERM`; no assertions ran in those attempts. Browser runs succeeded with the required process permission. The initial temporary configuration merged rather than replaced the default server list; corrected it before the successful full run.
+
+Changed files are the shared client, eight feature API modules, the authentication error-message module, the browser regression spec, this verification record and `frontend/README.md`. Backend code, database schema and dependencies are unchanged. Backend unit/repository integration suites were not rerun for this frontend refactor; the full browser suite exercised backend/database integration. Human review remains pending. Existing PostgreSQL driver concurrency deprecation warnings appeared during the full browser run.
+
 Implementation requested: create the React frontend project and folder structure, then implement registration and login against the existing backend. Follow FR-09, BR-64 through BR-69 and AC-09.1 through AC-09.8. No payroll or employee features are added in this slice.
 
 Status: frontend setup and registration/login/logout/expiry UI are implemented and verified locally. Deployment remains pending.

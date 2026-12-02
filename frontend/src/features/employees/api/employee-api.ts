@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import {
   employeeListResponseSchema,
   employeeResponseSchema,
@@ -20,13 +20,6 @@ export class EmployeeApiError extends Error {
   }
 }
 
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string().optional(),
-  }),
-});
-
 const errorMessages: Record<string, string> = {
   EMPLOYEE_CODE_ALREADY_EXISTS: "An employee with this employee ID already exists.",
   EMPLOYEE_EMAIL_ALREADY_EXISTS: "An employee with this email address already exists.",
@@ -39,17 +32,6 @@ const errorMessages: Record<string, string> = {
   INVALID_REQUEST: "Please check the entered values and try again.",
   INVALID_SESSION: "Your session has expired. Please sign in again.",
 };
-
-async function readEmployeeResponse(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = errorSchema.safeParse(payload);
-    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
-    const message = errorMessages[code] ?? "Something went wrong. Please try again.";
-    throw new EmployeeApiError(response.status, code, message);
-  }
-  return payload;
-}
 
 export function employeeErrorMessage(error: unknown): string {
   return error instanceof EmployeeApiError ? error.message : "Something went wrong. Please try again.";
@@ -80,28 +62,12 @@ function buildListQueryString(filters: EmployeeListFilters): string {
 }
 
 export function createEmployeeApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}) {
-    let response: Response;
-    try {
-      response = await fetchRequest(`/api/employees${path}`, {
-        ...init,
-        headers: {
-          ...(init.body ? { "Content-Type": "application/json" } : {}),
-          ...init.headers,
-        },
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-    } catch {
-      throw new EmployeeApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
-    }
-    const payload = await readEmployeeResponse(response);
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      throw new EmployeeApiError(502, "UNEXPECTED_RESPONSE", "We received an unexpected response. Please try again.");
-    }
-    return parsed.data;
-  }
+  const request = createApiClient({
+    fetchRequest,
+    baseUrl: "/api/employees",
+    errorMessages,
+    createError: (status, code, message) => new EmployeeApiError(status, code, message),
+  });
 
   return {
     async list(filters: EmployeeListFilters) {

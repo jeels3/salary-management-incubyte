@@ -1,23 +1,16 @@
 import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import { accountResponseSchema, sessionResponseSchema } from "../schemas/auth.schemas";
 import type { Credentials } from "../schemas/auth.schemas";
-import { AuthApiError, readAuthResponse } from "./auth-error";
+import { AuthApiError, authErrorMessages } from "./auth-error";
 
 export function createAuthApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(path: string, schema: z.ZodType<T>, options: RequestInit) {
-    let response: Response;
-    try {
-      response = await fetchRequest(`/api/auth/${path}`, { ...options, cache: "no-store", credentials: "same-origin" });
-    } catch {
-      throw new AuthApiError(0, "We couldn't reach ACME. Check your connection and try again.");
-    }
-    const payload = response.status === 204 ? null : await readAuthResponse(response);
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      throw new AuthApiError(502, "We received an unexpected response. Please try again.");
-    }
-    return parsed.data;
-  }
+  const request = createApiClient({
+    fetchRequest,
+    baseUrl: "/api/auth/",
+    errorMessages: authErrorMessages,
+    createError: (status, _code, message) => new AuthApiError(status, message),
+  });
 
   function credentialOptions(credentials: Credentials): RequestInit {
     return {

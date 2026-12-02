@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import {
   currencyListResponseSchema,
   salaryComponentListResponseSchema,
@@ -20,13 +20,6 @@ export class SalaryComponentApiError extends Error {
   }
 }
 
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string().optional(),
-  }),
-});
-
 const errorMessages: Record<string, string> = {
   COMPONENT_CODE_ALREADY_EXISTS: "A salary component with this code already exists.",
   COMPONENT_NOT_FOUND: "This salary component could not be found.",
@@ -37,17 +30,6 @@ const errorMessages: Record<string, string> = {
   INVALID_REQUEST: "Please check the entered values and try again.",
   INVALID_SESSION: "Your session has expired. Please sign in again.",
 };
-
-async function readApiResponse(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = errorSchema.safeParse(payload);
-    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
-    const message = errorMessages[code] ?? "Something went wrong. Please try again.";
-    throw new SalaryComponentApiError(response.status, code, message);
-  }
-  return payload;
-}
 
 export function salaryComponentErrorMessage(error: unknown): string {
   return error instanceof SalaryComponentApiError
@@ -90,28 +72,11 @@ function buildFilterQueryString(filters: SalaryComponentFilters): string {
 }
 
 export function createSalaryComponentApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
-    let response: Response;
-    try {
-      response = await fetchRequest(url, {
-        ...init,
-        headers: {
-          ...(init.body ? { "Content-Type": "application/json" } : {}),
-          ...init.headers,
-        },
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-    } catch {
-      throw new SalaryComponentApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
-    }
-    const payload = await readApiResponse(response);
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      throw new SalaryComponentApiError(502, "UNEXPECTED_RESPONSE", "We received an unexpected response. Please try again.");
-    }
-    return parsed.data;
-  }
+  const request = createApiClient({
+    fetchRequest,
+    errorMessages,
+    createError: (status, code, message) => new SalaryComponentApiError(status, code, message),
+  });
 
   return {
     async listCurrencies() {

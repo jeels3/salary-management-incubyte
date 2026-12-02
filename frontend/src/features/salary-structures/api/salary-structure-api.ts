@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import type { SalaryTemplateDraftItem } from "../../salary-templates/schemas/salary-template.schemas";
 import {
   nullableSalaryStructureResponseSchema,
@@ -16,13 +16,6 @@ export class SalaryStructureApiError extends Error {
     this.name = "SalaryStructureApiError";
   }
 }
-
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string().optional(),
-  }),
-});
 
 const errorMessages: Record<string, string> = {
   EMPLOYEE_INACTIVE: "Inactive employees cannot receive new salary revisions.",
@@ -44,17 +37,6 @@ const errorMessages: Record<string, string> = {
   INVALID_SESSION: "Your session has expired. Please sign in again.",
 };
 
-async function readApiResponse(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = errorSchema.safeParse(payload);
-    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
-    const message = errorMessages[code] ?? (parsed.success && parsed.data.error.message ? parsed.data.error.message : "Something went wrong. Please try again.");
-    throw new SalaryStructureApiError(response.status, code, message);
-  }
-  return payload;
-}
-
 export function salaryStructureErrorMessage(error: unknown): string {
   return error instanceof SalaryStructureApiError
     ? error.message
@@ -62,28 +44,11 @@ export function salaryStructureErrorMessage(error: unknown): string {
 }
 
 export function createSalaryStructureApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
-    let response: Response;
-    try {
-      response = await fetchRequest(url, {
-        ...init,
-        headers: {
-          ...(init.body ? { "Content-Type": "application/json" } : {}),
-          ...init.headers,
-        },
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-    } catch {
-      throw new SalaryStructureApiError(0, "NETWORK_ERROR", "We couldn't reach ACME. Check your connection and try again.");
-    }
-    const payload = await readApiResponse(response);
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      throw new SalaryStructureApiError(502, "UNEXPECTED_RESPONSE", "We received an unexpected response. Please try again.");
-    }
-    return parsed.data;
-  }
+  const request = createApiClient({
+    fetchRequest,
+    errorMessages,
+    createError: (status, code, message) => new SalaryStructureApiError(status, code, message),
+  });
 
   return {
     async listByEmployee(employeeId: string, includeInvalidated = true) {

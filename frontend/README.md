@@ -21,6 +21,14 @@ frontend/
 
 Browser tests live in `tests/e2e/`. Build, lint, TypeScript and browser configuration live in the frontend root.
 
+## Shared API client
+
+All eight feature API modules use `createApiClient` from `src/shared/api/api-client.ts`. It returns a generic `request<T>(path, responseSchema, options)` function whose result is validated with the supplied Zod schema. The client handles cookie credentials, disabled caching, JSON content headers, response parsing, empty 204 responses and safe network/HTTP/response-validation errors.
+
+Feature modules own endpoint paths, query parameters, serialized request bodies, response schemas and user-facing error messages. Each supplies its existing error factory so pages retain feature-specific `instanceof` and HTTP-status checks. Fetch remains injectable. This client serves the application's JSON endpoints.
+
+`tests/e2e/api-client.spec.ts` exercises invalid response schemas, malformed JSON, network failures, safe fallback messages, unauthorized responses, login request normalization and empty logout responses through the browser. Existing workflow tests exercise successful requests across all features.
+
 ## Local development
 
 Use Node.js 22.12+, 24 or 26+. Start the backend on port 3000 using the repository README, then run in a second terminal:

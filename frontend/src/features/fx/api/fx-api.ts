@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import {
   applicableFxRateResponseSchema,
   currencyListResponseSchema,
@@ -24,13 +24,6 @@ export class FxApiError extends Error {
   }
 }
 
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string().optional(),
-  }),
-});
-
 const errorMessages: Record<string, string> = {
   CURRENCY_ALREADY_EXISTS: "A currency with this code already exists.",
   CURRENCY_NOT_FOUND: "This currency could not be found.",
@@ -46,41 +39,17 @@ const errorMessages: Record<string, string> = {
   INVALID_SESSION: "Your session has expired. Please sign in again.",
 };
 
-async function readApiResponse(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = errorSchema.safeParse(payload);
-    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
-    const message = errorMessages[code] ?? "Something went wrong. Please try again.";
-    throw new FxApiError(response.status, code, message);
-  }
-  return payload;
-}
-
 export function fxErrorMessage(error: unknown): string {
   return error instanceof FxApiError ? error.message : "Something went wrong. Please try again.";
 }
 
 export function createFxApi(fetchRequest: typeof fetch = fetch) {
-  async function request<T>(url: string, schema: z.ZodType<T>, init: RequestInit = {}) {
-    let response: Response;
-    try {
-      response = await fetchRequest(url, {
-        ...init,
-        headers: {
-          ...(init.body ? { "Content-Type": "application/json" } : {}),
-          ...init.headers,
-        },
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-    } catch {
-      throw new FxApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please try again.");
-    }
-
-    const payload = await readApiResponse(response);
-    return schema.parse(payload);
-  }
+  const request = createApiClient({
+    fetchRequest,
+    errorMessages,
+    createError: (status, code, message) => new FxApiError(status, code, message),
+    networkErrorMessage: "Unable to reach the server. Please try again.",
+  });
 
   return {
     async listCurrencies(includeInactive = true) {

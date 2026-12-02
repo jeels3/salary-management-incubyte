@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { createApiClient } from "../../../shared/api/api-client";
 import {
   salaryAnalyticsResponseSchema,
   type AnalyticsMetric,
@@ -15,29 +15,11 @@ export class AnalyticsApiError extends Error {
   }
 }
 
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string().optional(),
-  }),
-});
-
 const errorMessages: Record<string, string> = {
   INVALID_ANALYTICS_QUERY: "Check the salary range or analytics filters and try again.",
   INVALID_REQUEST: "Please check the entered filter values and try again.",
   INVALID_SESSION: "Your session has expired. Please sign in again.",
 };
-
-async function readApiResponse(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = errorSchema.safeParse(payload);
-    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
-    const message = errorMessages[code] ?? "Something went wrong. Please try again.";
-    throw new AnalyticsApiError(response.status, code, message);
-  }
-  return payload;
-}
 
 export function analyticsErrorMessage(error: unknown): string {
   return error instanceof AnalyticsApiError ? error.message : "Something went wrong. Please try again.";
@@ -56,6 +38,12 @@ export interface AnalyticsFilters {
 }
 
 export function createAnalyticsApi(fetchRequest: typeof fetch = fetch) {
+  const request = createApiClient({
+    fetchRequest,
+    errorMessages,
+    createError: (status, code, message) => new AnalyticsApiError(status, code, message),
+    networkErrorMessage: "Unable to reach the server. Please try again.",
+  });
   return {
     async getSalaryAnalytics(filters: AnalyticsFilters) {
       const params = new URLSearchParams();
@@ -85,18 +73,7 @@ export function createAnalyticsApi(fetchRequest: typeof fetch = fetch) {
         params.set("maxSalaryUsd", filters.maxSalaryUsd.trim());
       }
 
-      let response: Response;
-      try {
-        response = await fetchRequest(`/api/analytics/salary?${params.toString()}`, {
-          cache: "no-store",
-          credentials: "same-origin",
-        });
-      } catch {
-        throw new AnalyticsApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please try again.");
-      }
-
-      const payload = await readApiResponse(response);
-      return salaryAnalyticsResponseSchema.parse(payload).data;
+      return (await request(`/api/analytics/salary?${params.toString()}`, salaryAnalyticsResponseSchema)).data;
     },
   };
 }
