@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "ACME Salary Management API", "version": "1.5.0" },
+  "info": { "title": "ACME Salary Management API", "version": "1.6.0" },
   "servers": [{ "url": "http://127.0.0.1:3000" }],
   "security": [{ "bearerSession": [] }],
   "paths": {
@@ -973,6 +973,174 @@
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
+    },
+    "/payroll": {
+      "get": {
+        "operationId": "listPayrollRecords",
+        "summary": "List and filter monthly payroll records",
+        "parameters": [
+          { "name": "periodYear", "in": "query", "schema": { "type": "integer", "minimum": 2000, "maximum": 2100 } },
+          { "name": "periodMonth", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 12 } },
+          { "name": "status", "in": "query", "schema": { "$ref": "#/components/schemas/PayrollStatus" } },
+          { "name": "employeeId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "country", "in": "query", "schema": { "type": "string" } },
+          { "name": "department", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated payroll records and status summary",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PayrollListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/payroll/generate": {
+      "post": {
+        "operationId": "generateMonthlyPayroll",
+        "summary": "Manually generate or recalculate draft monthly payroll with proration",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeneratePayrollRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Payroll generation summary",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeneratePayrollResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/payroll/finalize": {
+      "post": {
+        "operationId": "bulkFinalizePayroll",
+        "summary": "Finalize all draft payroll records for a calendar month",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkFinalizePayrollRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Bulk finalization result",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkFinalizePayrollResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/payroll/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getPayrollRecordById",
+        "summary": "Retrieve a single payroll record and component breakdown",
+        "responses": {
+          "200": {
+            "description": "Payroll record found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PayrollRecordResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateDraftPayrollPayday",
+        "summary": "Update payday on a draft payroll record; rejects finalized records",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdatePayrollDraftRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft payroll record updated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PayrollRecordResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/PayrollConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/payroll/{id}/recalculate": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "post": {
+        "operationId": "recalculateDraftPayroll",
+        "summary": "Recalculate an unfinalized draft payroll record",
+        "responses": {
+          "200": {
+            "description": "Draft payroll record recalculated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PayrollRecordResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/PayrollConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/payroll/{id}/finalize": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "post": {
+        "operationId": "finalizePayrollRecord",
+        "summary": "Atomically finalize a draft payroll record and lock its historical snapshot",
+        "responses": {
+          "200": {
+            "description": "Payroll record finalized",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PayrollRecordResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/PayrollConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/analytics/salary": {
+      "get": {
+        "operationId": "getSalaryAnalytics",
+        "summary": "Retrieve USD-normalized compensation analytics from finalized payroll snapshots",
+        "parameters": [
+          { "name": "metric", "in": "query", "schema": { "type": "string", "enum": ["gross", "net", "ctc"] } },
+          { "name": "periodYear", "in": "query", "schema": { "type": "integer", "minimum": 2000, "maximum": 2100 } },
+          { "name": "periodMonth", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 12 } },
+          { "name": "country", "in": "query", "schema": { "type": "string" } },
+          { "name": "department", "in": "query", "schema": { "type": "string" } },
+          { "name": "employmentType", "in": "query", "schema": { "$ref": "#/components/schemas/EmploymentType" } },
+          { "name": "employeeStatus", "in": "query", "schema": { "$ref": "#/components/schemas/EmployeeStatus" } },
+          { "name": "minSalaryUsd", "in": "query", "schema": { "type": "string" } },
+          { "name": "maxSalaryUsd", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary analytics report",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryAnalyticsResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
     }
   },
   "components": {
@@ -1556,7 +1724,43 @@
             }
           }
         }
-      }
+      },
+      "PayrollStatus": { "type": "string", "enum": ["DRAFT", "FINALIZED"] },
+      "GeneratePayrollRequest": {
+        "type": "object",
+        "required": ["periodYear", "periodMonth", "paydayDay"],
+        "additionalProperties": false,
+        "properties": {
+          "periodYear": { "type": "integer", "minimum": 2000, "maximum": 2100 },
+          "periodMonth": { "type": "integer", "minimum": 1, "maximum": 12 },
+          "paydayDay": { "type": "integer", "minimum": 1, "maximum": 28 },
+          "employeeIds": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+        }
+      },
+      "BulkFinalizePayrollRequest": {
+        "type": "object",
+        "required": ["periodYear", "periodMonth"],
+        "additionalProperties": false,
+        "properties": {
+          "periodYear": { "type": "integer", "minimum": 2000, "maximum": 2100 },
+          "periodMonth": { "type": "integer", "minimum": 1, "maximum": 12 },
+          "employeeIds": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+        }
+      },
+      "UpdatePayrollDraftRequest": {
+        "type": "object",
+        "required": ["paydayDay"],
+        "additionalProperties": false,
+        "properties": {
+          "paydayDay": { "type": "integer", "minimum": 1, "maximum": 28 }
+        }
+      },
+      "PayrollRecordSummary": { "type": "object" },
+      "PayrollRecordResponse": { "type": "object" },
+      "PayrollListResponse": { "type": "object" },
+      "GeneratePayrollResponse": { "type": "object" },
+      "BulkFinalizePayrollResponse": { "type": "object" },
+      "SalaryAnalyticsResponse": { "type": "object" }
     },
     "responses": {
       "BadRequest": { "description": "Invalid request, validation failure or invalid date rule", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -1568,6 +1772,7 @@
       "TemplateConflict": { "description": "Duplicate salary template name (TEMPLATE_NAME_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "StructureConflict": { "description": "Inactive employee, overlapping revision, or finalized payroll conflict", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "FxConflict": { "description": "Duplicate currency code or duplicate FX rate effective date", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "PayrollConflict": { "description": "Payroll record already finalized or active salary structure missing", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
     }
   }

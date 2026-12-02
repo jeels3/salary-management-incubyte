@@ -1,0 +1,575 @@
+import { useEffect, useId, useState } from "react";
+import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
+import { useAuth } from "../../auth/state/auth-context";
+import {
+  AnalyticsApiError,
+  analyticsErrorMessage,
+  type AnalyticsApi,
+  type AnalyticsFilters,
+} from "../api/analytics-api";
+import type { AnalyticsMetric, SalaryAnalyticsReport } from "../schemas/analytics.schemas";
+
+const metricLabels: Record<AnalyticsMetric, string> = {
+  gross: "Gross",
+  net: "Net",
+  ctc: "CTC",
+};
+
+const defaultFilters: AnalyticsFilters = {
+  metric: "gross",
+};
+
+function formatPeriodValue(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
+  const { session, expireSession } = useAuth();
+
+  const [draftMetric, setDraftMetric] = useState<AnalyticsMetric>("gross");
+  const [draftPeriod, setDraftPeriod] = useState("");
+  const [draftCountry, setDraftCountry] = useState("");
+  const [draftDepartment, setDraftDepartment] = useState("");
+  const [draftEmploymentType, setDraftEmploymentType] = useState("");
+  const [draftEmployeeStatus, setDraftEmployeeStatus] = useState("");
+  const [draftMinUsd, setDraftMinUsd] = useState("");
+  const [draftMaxUsd, setDraftMaxUsd] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState<AnalyticsFilters>(defaultFilters);
+
+  const [report, setReport] = useState<SalaryAnalyticsReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const filtersHeadingId = useId();
+  const summaryHeadingId = useId();
+  const metricId = useId();
+  const periodId = useId();
+  const countryId = useId();
+  const departmentId = useId();
+  const employmentTypeId = useId();
+  const employeeStatusId = useId();
+  const minUsdId = useId();
+  const maxUsdId = useId();
+
+  const token = session?.token ?? "";
+
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    let cancelled = false;
+    api.getSalaryAnalytics(token, appliedFilters).then(
+      (loaded) => {
+        if (cancelled) {
+          return;
+        }
+        setReport(loaded);
+        setLoadError("");
+        setLoading(false);
+      },
+      (error) => {
+        if (cancelled) {
+          return;
+        }
+        if (error instanceof AnalyticsApiError && error.status === 401) {
+          expireSession();
+          return;
+        }
+        setLoadError(analyticsErrorMessage(error));
+        setLoading(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, appliedFilters, expireSession, token]);
+
+  function handleApplyFilters(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const min = draftMinUsd.trim();
+    const max = draftMaxUsd.trim();
+    const numericPattern = /^\d+(?:\.\d{1,4})?$/;
+    if ((min && !numericPattern.test(min)) || (max && !numericPattern.test(max))) {
+      setLoadError("Enter valid non-negative USD salary thresholds.");
+      return;
+    }
+    if (min && max && Number(min) > Number(max)) {
+      setLoadError("Minimum USD salary cannot exceed maximum USD salary.");
+      return;
+    }
+
+    let periodYear: number | undefined;
+    let periodMonth: number | undefined;
+    if (draftPeriod) {
+      const [y, m] = draftPeriod.split("-");
+      periodYear = Number(y);
+      periodMonth = Number(m);
+    }
+
+    setLoadError("");
+    setLoading(true);
+    setAppliedFilters({
+      metric: draftMetric,
+      periodYear,
+      periodMonth,
+      country: draftCountry || undefined,
+      department: draftDepartment || undefined,
+      employmentType: draftEmploymentType
+        ? (draftEmploymentType as "FULL_TIME" | "PART_TIME" | "CONTRACT")
+        : undefined,
+      employeeStatus: draftEmployeeStatus ? (draftEmployeeStatus as "ACTIVE" | "INACTIVE") : undefined,
+      minSalaryUsd: min || undefined,
+      maxSalaryUsd: max || undefined,
+    });
+  }
+
+  function handleResetFilters() {
+    setDraftMetric("gross");
+    setDraftPeriod("");
+    setDraftCountry("");
+    setDraftDepartment("");
+    setDraftEmploymentType("");
+    setDraftEmployeeStatus("");
+    setDraftMinUsd("");
+    setDraftMaxUsd("");
+    setLoadError("");
+    setLoading(true);
+    setAppliedFilters(defaultFilters);
+  }
+
+  const maxBucketCount =
+    report && report.distribution.length > 0
+      ? Math.max(1, ...report.distribution.map((bucket) => bucket.count))
+      : 1;
+
+  return (
+    <WorkspaceLayout>
+      <div className="page-header-row">
+        <div>
+          <span className="section-tag"><span className="tag-line" />COMPENSATION INSIGHTS</span>
+          <h1>Salary analytics</h1>
+          <p className="workspace-description">
+            Analyze USD-normalized compensation totals, averages, medians, trends, and breakdowns across finalized payroll snapshots.
+          </p>
+        </div>
+      </div>
+
+      <section className="panel-card" aria-labelledby={filtersHeadingId}>
+        <div className="panel-header">
+          <h2 id={filtersHeadingId}>Analytics filters</h2>
+        </div>
+
+        <form onSubmit={handleApplyFilters} noValidate>
+          <div className="filter-grid">
+            <div className="field">
+              <label htmlFor={metricId}>Reporting metric</label>
+              <select
+                id={metricId}
+                value={draftMetric}
+                onChange={(event) => setDraftMetric(event.target.value as AnalyticsMetric)}
+              >
+                <option value="gross">Gross (default)</option>
+                <option value="net">Net</option>
+                <option value="ctc">CTC</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={periodId}>Period</label>
+              <select
+                id={periodId}
+                value={draftPeriod}
+                onChange={(event) => setDraftPeriod(event.target.value)}
+              >
+                <option value="">All finalized periods</option>
+                {report?.filterOptions.periods.map((period) => {
+                  const key = formatPeriodValue(period.periodYear, period.periodMonth);
+                  return (
+                    <option key={key} value={key}>
+                      {key}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={countryId}>Country</label>
+              <select
+                id={countryId}
+                value={draftCountry}
+                onChange={(event) => setDraftCountry(event.target.value)}
+              >
+                <option value="">All countries</option>
+                {report?.filterOptions.countries.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={departmentId}>Department</label>
+              <select
+                id={departmentId}
+                value={draftDepartment}
+                onChange={(event) => setDraftDepartment(event.target.value)}
+              >
+                <option value="">All departments</option>
+                {report?.filterOptions.departments.map((department) => (
+                  <option key={department} value={department}>
+                    {department}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={employmentTypeId}>Employment type</label>
+              <select
+                id={employmentTypeId}
+                value={draftEmploymentType}
+                onChange={(event) => setDraftEmploymentType(event.target.value)}
+              >
+                <option value="">All types</option>
+                <option value="FULL_TIME">Full time</option>
+                <option value="PART_TIME">Part time</option>
+                <option value="CONTRACT">Contract</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={employeeStatusId}>Employee status</label>
+              <select
+                id={employeeStatusId}
+                value={draftEmployeeStatus}
+                onChange={(event) => setDraftEmployeeStatus(event.target.value)}
+              >
+                <option value="">All statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={minUsdId}>Minimum USD</label>
+              <input
+                id={minUsdId}
+                type="text"
+                inputMode="decimal"
+                placeholder="e.g. 1000"
+                value={draftMinUsd}
+                onChange={(event) => setDraftMinUsd(event.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={maxUsdId}>Maximum USD</label>
+              <input
+                id={maxUsdId}
+                type="text"
+                inputMode="decimal"
+                placeholder="e.g. 10000"
+                value={draftMaxUsd}
+                onChange={(event) => setDraftMaxUsd(event.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="form-actions">
+            <button type="submit" className="primary-button inline-button">
+              Apply filters
+            </button>
+            <button type="button" className="secondary-button inline-button" onClick={handleResetFilters}>
+              Reset
+            </button>
+          </div>
+        </form>
+
+        {loadError ? (
+          <div role="alert" className="form-alert">
+            {loadError}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="panel-card" aria-labelledby={summaryHeadingId}>
+        <div className="panel-header">
+          <h2 id={summaryHeadingId}>Compensation summary</h2>
+        </div>
+
+        {loading || !report ? (
+          <p className="directory-summary">Loading salary analytics...</p>
+        ) : (
+          <>
+            <div className="form-grid">
+              <div>
+                <div className="cell-subtext">Headcount (finalized records)</div>
+                <div className="mono-cell">
+                  {report.headcount} ({report.recordCount} records)
+                </div>
+              </div>
+              <div>
+                <div className="cell-subtext">Total {metricLabels[report.metric]} (USD)</div>
+                <div className="mono-cell">{report.totals.selectedMetricUsd} USD</div>
+              </div>
+              <div>
+                <div className="cell-subtext">Average {metricLabels[report.metric]}</div>
+                <div className="mono-cell">
+                  {report.averageUsd ? `${report.averageUsd} USD` : "N/A"}
+                </div>
+              </div>
+              <div>
+                <div className="cell-subtext">Median {metricLabels[report.metric]}</div>
+                <div className="mono-cell">
+                  {report.medianUsd ? `${report.medianUsd} USD` : "N/A"}
+                </div>
+              </div>
+              <div>
+                <div className="cell-subtext">Min / Max {metricLabels[report.metric]}</div>
+                <div className="mono-cell">
+                  {report.minUsd && report.maxUsd
+                    ? `${report.minUsd} USD – ${report.maxUsd} USD`
+                    : "N/A"}
+                </div>
+              </div>
+            </div>
+
+            {report.recordsExcludedWithoutFx > 0 ? (
+              <div role="alert" className="form-alert">
+                {report.recordsExcludedWithoutFx} finalized record(s) have no FX rate and were excluded from USD totals.
+              </div>
+            ) : null}
+
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>USD Totals</th>
+                    <th>Gross</th>
+                    <th>Deductions</th>
+                    <th>Net</th>
+                    <th>Employer Contributions</th>
+                    <th>CTC</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="mono-cell">Consolidated USD</td>
+                    <td className="mono-cell">{report.totals.grossUsd} USD</td>
+                    <td className="mono-cell">{report.totals.deductionsUsd} USD</td>
+                    <td className="mono-cell">{report.totals.netUsd} USD</td>
+                    <td className="mono-cell">{report.totals.employerContributionsUsd} USD</td>
+                    <td className="mono-cell">{report.totals.ctcUsd} USD</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      {report ? (
+        <>
+          <section className="panel-card" aria-label="Local currency totals">
+            <h2>Local currency totals</h2>
+            {report.localCurrencyTotals.length === 0 ? (
+              <p className="directory-summary">No finalized records match the current filters.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Currency</th>
+                      <th>Records</th>
+                      <th>Gross</th>
+                      <th>Deductions</th>
+                      <th>Net</th>
+                      <th>Employer</th>
+                      <th>CTC</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.localCurrencyTotals.map((row) => (
+                      <tr key={row.currencyCode}>
+                        <td className="mono-cell">{row.currencyCode}</td>
+                        <td className="mono-cell">{row.recordCount}</td>
+                        <td className="mono-cell">{row.grossAmount}</td>
+                        <td className="mono-cell">{row.deductionsAmount}</td>
+                        <td className="mono-cell">{row.netAmount}</td>
+                        <td className="mono-cell">{row.employerContributionsAmount}</td>
+                        <td className="mono-cell">{row.ctcAmount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="panel-card" aria-label="Salary distribution">
+            <h2>Salary distribution ({metricLabels[report.metric]} USD)</h2>
+            {report.distribution.length === 0 ? (
+              <p className="directory-summary">No distribution data available.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>USD Band</th>
+                      <th>Records</th>
+                      <th>Distribution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.distribution.map((bucket) => (
+                      <tr key={bucket.label}>
+                        <td className="mono-cell">{bucket.label}</td>
+                        <td className="mono-cell">{bucket.count}</td>
+                        <td>
+                          <div
+                            style={{
+                              width: `${Math.round((bucket.count / maxBucketCount) * 100)}%`,
+                              minWidth: bucket.count > 0 ? "8px" : "0",
+                              height: "10px",
+                              borderRadius: "999px",
+                              backgroundColor: "var(--accent)",
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="panel-card" aria-label="Monthly trend">
+            <h2>Monthly trend (USD)</h2>
+            {report.monthlyTrend.length === 0 ? (
+              <p className="directory-summary">No monthly trend data available.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Period</th>
+                      <th>Headcount</th>
+                      <th>Records</th>
+                      <th>Gross USD</th>
+                      <th>Net USD</th>
+                      <th>CTC USD</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.monthlyTrend.map((point) => (
+                      <tr key={`${point.periodYear}-${point.periodMonth}`}>
+                        <td className="mono-cell">
+                          {formatPeriodValue(point.periodYear, point.periodMonth)}
+                        </td>
+                        <td className="mono-cell">{point.headcount}</td>
+                        <td className="mono-cell">{point.recordCount}</td>
+                        <td className="mono-cell">{point.grossUsd}</td>
+                        <td className="mono-cell">{point.netUsd}</td>
+                        <td className="mono-cell">{point.ctcUsd}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="panel-card" aria-label="Breakdown by country and department">
+            <h2>Breakdown by country &amp; department ({metricLabels[report.metric]} USD)</h2>
+            {report.byCountry.length === 0 && report.byDepartment.length === 0 ? (
+              <p className="directory-summary">No group breakdowns available.</p>
+            ) : (
+              <div className="form-grid">
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Country</th>
+                        <th>Headcount</th>
+                        <th>Total USD</th>
+                        <th>Average USD</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.byCountry.map((group) => (
+                        <tr key={group.key}>
+                          <td>{group.key}</td>
+                          <td className="mono-cell">{group.headcount}</td>
+                          <td className="mono-cell">{group.totalUsd}</td>
+                          <td className="mono-cell">{group.averageUsd}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Department</th>
+                        <th>Headcount</th>
+                        <th>Total USD</th>
+                        <th>Average USD</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.byDepartment.map((group) => (
+                        <tr key={group.key}>
+                          <td>{group.key}</td>
+                          <td className="mono-cell">{group.headcount}</td>
+                          <td className="mono-cell">{group.totalUsd}</td>
+                          <td className="mono-cell">{group.averageUsd}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="panel-card" aria-label="Component expenditure">
+            <h2>Component expenditure (USD)</h2>
+            {report.byComponent.length === 0 ? (
+              <p className="directory-summary">No component expenditure data available.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Code</th>
+                      <th>Component</th>
+                      <th>Category</th>
+                      <th>Records</th>
+                      <th>Total USD</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.byComponent.map((comp) => (
+                      <tr key={`${comp.componentCode}-${comp.category}`}>
+                        <td className="mono-cell">{comp.componentCode}</td>
+                        <td>{comp.componentName}</td>
+                        <td>{comp.category}</td>
+                        <td className="mono-cell">{comp.recordCount}</td>
+                        <td className="mono-cell">{comp.totalUsd}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
+    </WorkspaceLayout>
+  );
+}

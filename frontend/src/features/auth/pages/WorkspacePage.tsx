@@ -71,6 +71,28 @@ export function WorkspacePage() {
             Open FX rates
           </Link>
         </section>
+
+        <section className="account-card" aria-labelledby="payroll-card-heading">
+          <div className="account-card-heading">
+            <div className="account-avatar" aria-hidden="true">PR</div>
+            <div><h2 id="payroll-card-heading">Monthly payroll</h2><span>Proration &amp; finalization</span></div>
+          </div>
+          <p className="card-copy">Generate monthly salary drafts with calendar-day proration, review breakdowns, and finalize records.</p>
+          <Link to="/payroll" className="primary-button inline-button link-button">
+            Open payroll
+          </Link>
+        </section>
+
+        <section className="account-card" aria-labelledby="analytics-card-heading">
+          <div className="account-card-heading">
+            <div className="account-avatar" aria-hidden="true">AN</div>
+            <div><h2 id="analytics-card-heading">Salary analytics</h2><span>USD-normalized insights</span></div>
+          </div>
+          <p className="card-copy">Explore finalized compensation totals, medians, trends, and breakdowns by country, department, and component.</p>
+          <Link to="/analytics" className="primary-button inline-button link-button">
+            Open analytics
+          </Link>
+        </section>
       </div>
     </WorkspaceLayout>
   );

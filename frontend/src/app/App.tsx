@@ -23,6 +23,11 @@ import {
 import { SalaryTemplatesPage } from "../features/salary-templates/pages/SalaryTemplatesPage";
 import { createFxApi, type FxApi } from "../features/fx/api/fx-api";
 import { FxRatesPage } from "../features/fx/pages/FxRatesPage";
+import { createAnalyticsApi, type AnalyticsApi } from "../features/analytics/api/analytics-api";
+import { AnalyticsPage } from "../features/analytics/pages/AnalyticsPage";
+import { createPayrollApi, type PayrollApi } from "../features/payroll/api/payroll-api";
+import { PayrollDetailPage } from "../features/payroll/pages/PayrollDetailPage";
+import { PayrollPage } from "../features/payroll/pages/PayrollPage";
 
 const defaultAuthApi = createAuthApi();
 const defaultEmployeeApi = createEmployeeApi();
@@ -30,6 +35,8 @@ const defaultSalaryComponentApi = createSalaryComponentApi();
 const defaultSalaryTemplateApi = createSalaryTemplateApi();
 const defaultSalaryStructureApi = createSalaryStructureApi();
 const defaultFxApi = createFxApi();
+const defaultPayrollApi = createPayrollApi();
+const defaultAnalyticsApi = createAnalyticsApi();
 
 export function App({
   api = defaultAuthApi,
@@ -38,6 +45,8 @@ export function App({
   salaryTemplateApi = defaultSalaryTemplateApi,
   salaryStructureApi = defaultSalaryStructureApi,
   fxApi = defaultFxApi,
+  payrollApi = defaultPayrollApi,
+  analyticsApi = defaultAnalyticsApi,
 }: {
   api?: AuthApi;
   employeeApi?: EmployeeApi;
@@ -45,6 +54,8 @@ export function App({
   salaryTemplateApi?: SalaryTemplateApi;
   salaryStructureApi?: SalaryStructureApi;
   fxApi?: FxApi;
+  payrollApi?: PayrollApi;
+  analyticsApi?: AnalyticsApi;
 }) {
   return (
     <BrowserRouter>
@@ -71,6 +82,9 @@ export function App({
             element={<SalaryTemplatesPage api={salaryTemplateApi} componentApi={salaryComponentApi} />}
           />
           <Route path="/fx-rates" element={<FxRatesPage api={fxApi} />} />
+          <Route path="/payroll" element={<PayrollPage api={payrollApi} />} />
+          <Route path="/payroll/:id" element={<PayrollDetailPage api={payrollApi} />} />
+          <Route path="/analytics" element={<AnalyticsPage api={analyticsApi} />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </AuthProvider>

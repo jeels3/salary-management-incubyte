@@ -1,0 +1,103 @@
+import type { EmploymentType } from "../../employees/domain/employee.types.js";
+import type {
+  BulkFinalizePayrollResult,
+  CalculatedPayrollComponent,
+  ListPayrollQuery,
+  ListPayrollResult,
+  PayrollComponentInput,
+  PayrollRecord,
+  PayrollRecordSummary,
+} from "./payroll.types.js";
+
+export interface PayrollEligibleEmployeeContext {
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    country: string;
+    department: string;
+    jobTitle: string;
+    employmentType: EmploymentType;
+  };
+  employmentPeriod: {
+    id: string;
+    startDate: string;
+    endDate: string | null;
+  } | null;
+  salaryStructure: {
+    id: string;
+    currencyCode: string;
+    currencyPrecision: number;
+    components: PayrollComponentInput[];
+  } | null;
+}
+
+export interface SavePayrollRecordData {
+  employeeId: string;
+  employmentPeriodId: string;
+  salaryStructureId: string;
+  fxRateId: string | null;
+  periodYear: number;
+  periodMonth: number;
+  paydayDay: number;
+  paydayDate: string;
+  employeeCodeSnapshot: string;
+  employeeNameSnapshot: string;
+  countrySnapshot: string;
+  departmentSnapshot: string;
+  jobTitleSnapshot: string;
+  employmentTypeSnapshot: EmploymentType;
+  eligibleDays: number;
+  calendarDaysInMonth: number;
+  currencyCode: string;
+  appliedFxRate: string | null;
+  grossAmount: string;
+  deductionsAmount: string;
+  netAmount: string;
+  employerContributionsAmount: string;
+  ctcAmount: string;
+  grossUsd: string | null;
+  deductionsUsd: string | null;
+  netUsd: string | null;
+  employerContributionsUsd: string | null;
+  ctcUsd: string | null;
+  calculatedAt: Date;
+  components: CalculatedPayrollComponent[];
+}
+
+export type UpsertDraftResult =
+  | { action: "created" | "recalculated"; record: PayrollRecordSummary }
+  | { action: "already_finalized"; record: PayrollRecordSummary };
+
+export type FinalizePayrollResult =
+  | { status: "finalized"; record: PayrollRecord }
+  | { status: "already_finalized"; record: PayrollRecord }
+  | { status: "not_found" };
+
+export interface PayrollRepository {
+  findEligibleContextsForPeriod(
+    periodStart: string,
+    periodEnd: string,
+    employeeIds?: string[],
+  ): Promise<PayrollEligibleEmployeeContext[]>;
+  findContextByEmployeeAndPeriod(
+    employeeId: string,
+    periodStart: string,
+    periodEnd: string,
+  ): Promise<PayrollEligibleEmployeeContext | null>;
+  findApplicableRatesByCurrency(
+    currencyCodes: string[],
+    periodEnd: string,
+  ): Promise<Map<string, { id: string; ratePerUsd: string }>>;
+  upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
+  list(query: ListPayrollQuery): Promise<ListPayrollResult>;
+  findById(id: string): Promise<PayrollRecord | null>;
+  updateDraftPayday(id: string, paydayDay: number, paydayDate: string): Promise<PayrollRecord | null>;
+  finalizeById(id: string, finalizedAt: Date): Promise<FinalizePayrollResult>;
+  bulkFinalizeForPeriod(
+    periodYear: number,
+    periodMonth: number,
+    finalizedAt: Date,
+    employeeIds?: string[],
+  ): Promise<BulkFinalizePayrollResult>;
+}

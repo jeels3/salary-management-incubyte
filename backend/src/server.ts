@@ -1,9 +1,11 @@
 import "dotenv/config";
+import { createAnalyticsService } from "./analytics/analytics.js";
 import { buildApp } from "./app.js";
 import { createAuthenticationServices } from "./auth/authentication.js";
 import { createDatabase } from "./db.js";
 import { createEmployeeService } from "./employees/employees.js";
 import { createFxService } from "./fx/fx.js";
+import { createPayrollService } from "./payroll/payroll.js";
 import { createSalaryComponentService } from "./salary-components/salary-components.js";
 import { createSalaryStructureService } from "./salary-structures/salary-structures.js";
 import { createSalaryTemplateService } from "./salary-templates/salary-templates.js";
@@ -20,6 +22,8 @@ const app = buildApp({
   salaryTemplates: createSalaryTemplateService(database),
   salaryStructures: createSalaryStructureService(database),
   fx: createFxService(database),
+  payroll: createPayrollService(database),
+  analytics: createAnalyticsService(database),
 });
 app.addHook("onClose", async () => { await database.$disconnect(); });
 process.once("SIGINT", () => { void app.close(); });
