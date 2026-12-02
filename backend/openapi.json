@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "ACME Salary Management API", "version": "1.1.0" },
+  "info": { "title": "ACME Salary Management API", "version": "1.2.0" },
   "servers": [{ "url": "http://127.0.0.1:3000" }],
   "security": [{ "bearerSession": [] }],
   "paths": {
@@ -226,6 +226,97 @@
           }
         }
       }
+    },
+    "/currencies": {
+      "get": {
+        "operationId": "listCurrencies",
+        "summary": "List active supported currencies",
+        "responses": {
+          "200": {
+            "description": "Active currencies ordered by code",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CurrencyListResponse" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-components": {
+      "get": {
+        "operationId": "listSalaryComponents",
+        "summary": "List and filter configured salary components",
+        "parameters": [
+          { "name": "search", "in": "query", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "category", "in": "query", "schema": { "$ref": "#/components/schemas/ComponentCategory" } },
+          { "name": "calculationType", "in": "query", "schema": { "$ref": "#/components/schemas/CalculationType" } },
+          { "name": "isActive", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salary components ordered by code",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryComponentListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createSalaryComponent",
+        "summary": "Create a salary component definition",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateSalaryComponentRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Salary component created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryComponentResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/ComponentConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/salary-components/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "operationId": "getSalaryComponentById",
+        "summary": "Retrieve a single salary component",
+        "responses": {
+          "200": {
+            "description": "Salary component found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryComponentResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateSalaryComponent",
+        "summary": "Update a salary component definition without altering existing assignment snapshots",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSalaryComponentRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Salary component updated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalaryComponentResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/ComponentConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
     }
   },
   "components": {
@@ -398,6 +489,90 @@
           "type": "object", "required": ["code", "message"], "additionalProperties": false,
           "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
         } }
+      },
+      "Currency": {
+        "type": "object",
+        "required": ["code", "name", "decimalPrecision", "isActive"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string", "minLength": 3, "maxLength": 3 },
+          "name": { "type": "string" },
+          "decimalPrecision": { "type": "integer", "minimum": 0, "maximum": 4 },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "CurrencyListResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Currency" } } }
+      },
+      "ComponentCategory": { "type": "string", "enum": ["EARNING", "DEDUCTION", "EMPLOYER_CONTRIBUTION"] },
+      "CalculationType": { "type": "string", "enum": ["FIXED", "PERCENTAGE"] },
+      "PercentageBasis": { "type": "string", "enum": ["BASIC", "GROSS"] },
+      "SalaryComponent": {
+        "type": "object",
+        "required": [
+          "id", "code", "name", "description", "category", "calculationType",
+          "percentageBasis", "defaultValue", "defaultCurrencyCode", "isProratable",
+          "isActive", "createdAt", "updatedAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string", "maxLength": 64 },
+          "name": { "type": "string", "maxLength": 120 },
+          "description": { "type": ["string", "null"] },
+          "category": { "$ref": "#/components/schemas/ComponentCategory" },
+          "calculationType": { "$ref": "#/components/schemas/CalculationType" },
+          "percentageBasis": { "type": ["string", "null"], "enum": ["BASIC", "GROSS", null] },
+          "defaultValue": { "type": "string" },
+          "defaultCurrencyCode": { "type": ["string", "null"] },
+          "isProratable": { "type": "boolean" },
+          "isActive": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CreateSalaryComponentRequest": {
+        "type": "object",
+        "required": ["code", "name", "category", "calculationType", "defaultValue"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "description": { "type": ["string", "null"] },
+          "category": { "$ref": "#/components/schemas/ComponentCategory" },
+          "calculationType": { "$ref": "#/components/schemas/CalculationType" },
+          "percentageBasis": { "type": ["string", "null"], "enum": ["BASIC", "GROSS", null] },
+          "defaultValue": { "type": ["string", "number"] },
+          "defaultCurrencyCode": { "type": ["string", "null"] },
+          "isProratable": { "type": "boolean" },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "UpdateSalaryComponentRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "description": { "type": ["string", "null"] },
+          "category": { "$ref": "#/components/schemas/ComponentCategory" },
+          "calculationType": { "$ref": "#/components/schemas/CalculationType" },
+          "percentageBasis": { "type": ["string", "null"], "enum": ["BASIC", "GROSS", null] },
+          "defaultValue": { "type": ["string", "number"] },
+          "defaultCurrencyCode": { "type": ["string", "null"] },
+          "isProratable": { "type": "boolean" },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "SalaryComponentResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "$ref": "#/components/schemas/SalaryComponent" } }
+      },
+      "SalaryComponentListResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/SalaryComponent" } } }
       }
     },
     "responses": {
@@ -406,6 +581,7 @@
       "NotFound": { "description": "Requested resource or route was not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "Conflict": { "description": "Email already registered (EMAIL_ALREADY_REGISTERED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "EmployeeConflict": { "description": "Duplicate employee code/email or invalid employee lifecycle state transition", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "ComponentConflict": { "description": "Duplicate salary component code (COMPONENT_CODE_ALREADY_EXISTS)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
       "InternalError": { "description": "Unexpected failure; internal details are never exposed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
     }
   }

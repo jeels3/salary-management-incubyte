@@ -5,10 +5,13 @@ import { SessionError } from "./auth/services/session.service.js";
 import type { EmployeeService } from "./employees/application/employee.service.js";
 import { registerEmployeeRoutes } from "./employees/presentation/employee.routes.js";
 import { handleApplicationError } from "./http/error-handler.js";
+import type { SalaryComponentService } from "./salary-components/application/salary-component.service.js";
+import { registerSalaryComponentRoutes } from "./salary-components/presentation/salary-component.routes.js";
 
 export function buildApp(options: {
   authentication?: AuthenticationServices;
   employees?: EmployeeService;
+  salaryComponents?: SalaryComponentService;
 } = {}) {
   const app = Fastify();
   app.decorateRequest("hrAccount", null);
@@ -40,6 +43,9 @@ export function buildApp(options: {
   }
   if (options.employees) {
     registerEmployeeRoutes(app, options.employees);
+  }
+  if (options.salaryComponents) {
+    registerSalaryComponentRoutes(app, options.salaryComponents);
   }
   return app;
 }
