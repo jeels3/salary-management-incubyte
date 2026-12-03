@@ -10,11 +10,13 @@ import { createPayrollService } from "./payroll/payroll.js";
 import { createSalaryComponentService } from "./salary-components/salary-components.js";
 import { createSalaryStructureService } from "./salary-structures/salary-structures.js";
 import { createSalaryTemplateService } from "./salary-templates/salary-templates.js";
+import { seedIfEmpty } from "./seed/seed-database.js";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.string().optional(),
+  AUTO_SEED: z.enum(["true", "false"]).default("true"),
   JWT_ISSUER: z.string().trim().min(1).default("acme-salary-api"),
   JWT_AUDIENCE: z.string().trim().min(1).default("acme-salary-web"),
   JWT_KEY_ID: z.string().trim().min(1).default("acme-ed25519-1"),
@@ -59,6 +61,14 @@ process.once("SIGINT", () => { void app.close(); });
 process.once("SIGTERM", () => { void app.close(); });
 
 try {
+  if (env.AUTO_SEED === "true") {
+    const seedResult = await seedIfEmpty(database);
+    if (seedResult.seeded) {
+      console.log(
+        `Auto-seeded ${seedResult.employeeCount} employees and ${seedResult.payrollRecordCount} payroll records`,
+      );
+    }
+  }
   await app.listen({ host: "127.0.0.1", port: env.PORT });
 } catch {
   console.error("Server startup failed");
