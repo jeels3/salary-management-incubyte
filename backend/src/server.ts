@@ -14,6 +14,7 @@ import { seedIfEmpty } from "./seed/seed-database.js";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
+  HOST: z.string().trim().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.string().optional(),
   AUTO_SEED: z.enum(["true", "false"]).default("true"),
@@ -69,7 +70,7 @@ try {
       );
     }
   }
-  await app.listen({ host: "127.0.0.1", port: env.PORT });
+  await app.listen({ host: env.HOST, port: env.PORT });
 } catch {
   console.error("Server startup failed");
   await app.close();
