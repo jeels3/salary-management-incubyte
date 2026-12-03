@@ -1,5 +1,22 @@
 # Frontend authentication
 
+## Stable authentication callbacks, 2026-12-03
+
+User request: "Implement first improvement point", referring to stable authentication callbacks and a memoized context value. This is a frontend maintainability/performance change supporting FR-09, BR-64/BR-69 and AC-09.1 through AC-09.5. Authentication policies are unchanged.
+
+`AuthProvider` now uses `useCallback` for `signIn` (dependent on the API), `signOut` (dependent on API and session) and `expireSession` (no changing dependencies). Its context value uses `useMemo` with every state value and callback included. Real session/API changes continue to propagate. Keeping `signOut` dependent on session preserves its existing unauthenticated no-op and authenticated logout behavior.
+
+Added a browser-only app-shell fixture and `tests/e2e/auth-provider.spec.ts`. The fixture renders the real application and allows an unrelated parent render. With a fixed clock and intercepted synthetic responses, the RED run observed two employee-directory requests instead of the expected one after the shell refreshed. After the fix, the request count remains one on desktop and mobile. The first GREEN attempt passed the request-count assertion but failed a secondary assertion for an employee heading absent from the current layout; corrected that locator to the existing employee-directory region. ESLint also identified a missing component export in the fixture; exported the fixture component without changing lint rules.
+
+Verification commands from `frontend`:
+
+- `node node_modules/@playwright/test/cli.js test tests/e2e/auth-provider.spec.ts --project=desktop`: expected RED failure before implementation.
+- `node node_modules/@playwright/test/cli.js test tests/e2e/auth-provider.spec.ts tests/e2e/api-client.spec.ts`: 18 passed across desktop and mobile, including unauthorized-session handling and logout. Used `E2E_REUSE_SERVER=1`; all API responses in these specs are intercepted synthetic fixtures.
+- `node node_modules/@playwright/test/cli.js test tests/e2e/authentication.spec.ts --config .verification-auth.playwright.config.ts`: two passed against the real backend and dedicated `acme_salary_e2e` database. Temporary test configs used ports 3001/5174 to leave development servers untouched and were removed after verification. The retained normal configuration runs this spec with ports 3000/5173 available and `E2E_DATABASE_URL` configured.
+- `npm run typecheck`, `npm run lint` and `npm run build`: passed after fixing the fixture export.
+
+Changed production code is limited to `AuthProvider.tsx`; other changes are the browser spec, its HTML/TSX fixture and this record. No dependencies or backend/database code changed. Backend unit and repository integration suites were not rerun; the real authentication browser workflow exercised backend/database integration. No general load-performance improvement is claimed beyond the demonstrated removal of the redundant request. Human review remains pending.
+
 ## Shared frontend API client, 2026-12-02
 
 The user requested a common frontend API method and then authorized implementation: "Implement this generic component functionality". Extracted the repeated request logic from authentication, employees, salary components, salary templates, salary structures, payroll, FX and analytics into `frontend/src/shared/api/api-client.ts`. This supports maintainability across FR-01 through FR-09, preserving BR-64/BR-69 and AC-09.1 through AC-09.5 session behavior and the subsequent approved cookie-persistence update below.

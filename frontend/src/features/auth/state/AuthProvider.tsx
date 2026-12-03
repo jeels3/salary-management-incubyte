@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { AuthApi } from "../api/auth-api";
 import type { AuthSession, Credentials } from "../schemas/auth.schemas";
@@ -56,7 +56,7 @@ export function AuthProvider({ api, children }: { api: AuthApi; children: ReactN
     };
   }, [session]);
 
-  async function signIn(credentials: Credentials) {
+  const signIn = useCallback(async (credentials: Credentials) => {
     await api.login(credentials);
     const verifiedSession = await api.getSession();
     if (Date.parse(verifiedSession.expiresAt) <= Date.now()) {
@@ -64,9 +64,9 @@ export function AuthProvider({ api, children }: { api: AuthApi; children: ReactN
     }
     setSessionNotice("");
     setSession(verifiedSession);
-  }
+  }, [api]);
 
-  async function signOut() {
+  const signOut = useCallback(async () => {
     if (!session) { return; }
     try {
       await api.logout();
@@ -75,15 +75,20 @@ export function AuthProvider({ api, children }: { api: AuthApi; children: ReactN
     }
     setSession(null);
     setSessionNotice("");
-  }
+  }, [api, session]);
 
-  function expireSession() {
+  const expireSession = useCallback(() => {
     setSessionNotice("Your session has expired. Please sign in again.");
     setSession(null);
-  }
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({ api, session, isLoading, sessionNotice, signIn, signOut, expireSession }),
+    [api, session, isLoading, sessionNotice, signIn, signOut, expireSession],
+  );
 
   return (
-    <AuthContext.Provider value={{ api, session, isLoading, sessionNotice, signIn, signOut, expireSession }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );
