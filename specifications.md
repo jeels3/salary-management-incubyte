@@ -1,6 +1,6 @@
 # Functional Specifications --- v1.2
 
-Confirmed scope is in requirements.md. PD-01 through PD-11 are approved. See the decision register below.
+Confirmed scope is in requirements.md. PD-01 through PD-12 are approved. See the decision register below.
 
 ## FR-01: Employee Management
 
@@ -24,7 +24,7 @@ Calculate Basic and earnings first, then Gross, deductions and employer contribu
 
 ## FR-06: Monthly Payroll and Proration
 
-Salary covers the previous calendar month. HR initiates generation manually. Payday is configurable in the following month (e.g. 5 February for January). New joiners receive partial-month salary. Component proration is configurable. Use actual calendar days, including joining and last working dates. Use one salary structure per monthly calculation. Prorate eligible components by eligible employment days divided by calendar days in the month. Pay non-proratable components once using the full monthly base for percentages. Apply proration once. Allow payday from 1 to 28 without calendar adjustments. Support Draft recalculation and safe retries with one payroll record per employee and month. Finalized records are immutable and corrections are separate. Retain employee, period, eligible days, revision references, component amounts, totals, currency, applied FX when available, payday and calculation timestamp. Payment transfer is excluded.
+Salary covers the previous calendar month. HR initiates generation manually. Payday is configurable in the following month (e.g. 5 February for January). New joiners receive partial-month salary. HR records specific unpaid leave dates per employee (`YYYY-MM-DD`, either `1` full day or `0.5` half day for single dates, or multi-day ranges at `1` day per calendar day within employment), and the monthly unpaid leave total is automatically summed from those dates (`0 <= unpaidLeaveDays <= eligibleDays`). Component proration is configurable. Use actual calendar days, including joining and last working dates, and subtract unpaid leave days to compute paid days (`paidDays = eligibleDays - unpaidLeaveDays`). Use one salary structure per monthly calculation. When `paidDays > 0`, prorate eligible components by `paidDays / calendarDaysInMonth`, pay non-proratable components once using the full monthly base for percentages, and apply proration once. When `paidDays = 0` (`unpaidLeaveDays = eligibleDays`), produce a zero-salary record across all components (including non-proratable components) and totals. Allow payday from 1 to 28 without calendar adjustments. Support Draft recalculation and safe retries with one payroll record per employee and month. Finalized records are immutable and unpaid leave changes for finalized periods are rejected; corrections are separate. Retain employee, period, eligible days, unpaid leave days, paid days, revision references, component amounts, totals, currency, applied FX when available, payday and calculation timestamp. Payment transfer is excluded.
 
 ## FR-07: Currency Management
 
@@ -37,6 +37,8 @@ Provide headcount, gross, net, deductions, employer contributions, CTC, average,
 ## FR-09: Authentication
 
 Basic HR email/password login, logout, session expiry, protected UI and server endpoints. Reject invalid credentials and unauthenticated access; hash passwords, keep secrets out of Git. Advanced roles and employee self-service excluded.
+
+Approved authentication decisions: anyone can register an HR account; normalize HR email by trimming and lowercasing and reject duplicate normalized email. Registration passwords require at least eight characters with uppercase, lowercase, a number and a symbol. Login sessions have a fixed eight-hour absolute lifetime with no sliding renewal. Registration does not automatically log in. The backend issues short-lived (15-minute) EdDSA-signed JWT access tokens paired with rotating opaque refresh tokens (storing only refresh token hashes and session revocation state), invalidates the presented session immediately on logout (including active access JWTs via session ID check and refresh token reuse detection), and rejects sessions at their expiry instant. See [HR authentication](docs/features/hr-authentication.md) for the API contract and verification. These decisions were approved in the implementation conversation and do not alter payroll policies.
 
 ## Non-functional requirements
 
@@ -57,3 +59,4 @@ NFR-01--14: performance for 10,000 employees; pagination and database aggregatio
 | PD-09 | Report from finalized records and historical employee snapshots. Support gross by default, net and CTC. Empty counts and totals are zero. Empty average, minimum and maximum are null. |
 | PD-10 | Include the last working date, preserve employment history and invalidate future revisions after termination. Require a new employment period and salary assignment on reactivation. |
 | PD-11 | Allow non-negative percentages without an arbitrary cap. Overrides can change fixed amounts and percentage values while preserving calculation type, basis and proration. Apply only configured rules. |
+| PD-12 | Record unpaid leave by calendar date (`YYYY-MM-DD`) per employee (`1` full day or `0.5` half day for single dates, and `1` day per calendar day for multi-day ranges) within active employment, and automatically sum monthly `unpaidLeaveDays` from those date entries (`0 <= unpaidLeaveDays <= eligibleDays`). Deduct via paid-days proration (`paidDays = eligibleDays - unpaidLeaveDays` over `calendarDaysInMonth`), keeping `PD-03` for non-proratable components when `paidDays > 0` and producing a `0` salary record (including non-proratable components) when `paidDays = 0`. Reject unpaid leave edits for finalized periods and recalculate existing Draft records when unpaid leave changes. |

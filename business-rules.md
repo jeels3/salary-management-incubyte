@@ -70,4 +70,12 @@ Identifiers follow v1.2 and supersede earlier drafts. See the [approved decision
 | BR-64 | Protected salary data requires authentication. |
 | BR-65 | Passwords securely hashed. |
 | BR-66 | Database operations preserve transactional consistency. |
+| BR-67 | Public HR registration requires a valid, unique email after trimming and lowercasing. |
+| BR-68 | HR registration passwords require at least eight characters with uppercase, lowercase, a number and a symbol. |
+| BR-69 | HR login sessions have a fixed eight-hour absolute lifetime with no sliding renewal, issuing 15-minute EdDSA-signed JWT access tokens paired with rotating opaque refresh tokens. Reject at the expiry instant, invalidate the presented session (both access JWT and refresh family) immediately on logout or refresh-token reuse, and persist only refresh token hashes. |
+| BR-70 | Record unpaid leave by specific calendar date (`YYYY-MM-DD`) per employee as `1` (full day) or `0.5` (half day), supporting single-day and multi-day ranges (`1` day per day). Each date entry must fall within the employee's employment period, and monthly unpaid leave days equal the sum of recorded leave dates in that month. |
+| BR-71 | Unpaid leave days for a period cannot exceed the employee's eligible employment days in that month (`unpaidLeaveDays <= eligibleDays`). |
+| BR-72 | Paid days equal eligible days minus unpaid leave days (`paidDays = eligibleDays - unpaidLeaveDays`); proratable components scale by `paidDays / calendarDaysInMonth` while non-proratable components follow PD-03 when `paidDays > 0`. |
+| BR-73 | When `paidDays = 0` (`unpaidLeaveDays = eligibleDays`), all component amounts (including non-proratable components) and payroll totals equal zero. |
+| BR-74 | Unpaid leave date entries cannot be created, modified or deleted once the corresponding employee-month payroll record is finalized; updating or deleting leave dates for an unfinalized period recalculates any existing Draft record. |
 
