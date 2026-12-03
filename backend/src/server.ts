@@ -61,6 +61,11 @@ app.addHook("onClose", async () => { await database.$disconnect(); });
 process.once("SIGINT", () => { void app.close(); });
 process.once("SIGTERM", () => { void app.close(); });
 
+function sanitizeStartupError(error: unknown): string {
+  const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return raw.replace(/postgres(?:ql)?:\/\/[^\s]+/gi, "[REDACTED_DATABASE_URL]");
+}
+
 try {
   if (env.AUTO_SEED === "true") {
     const seedResult = await seedIfEmpty(database);
@@ -71,8 +76,8 @@ try {
     }
   }
   await app.listen({ host: env.HOST, port: env.PORT });
-} catch {
-  console.error("Server startup failed");
+} catch (error) {
+  console.error("Server startup failed:", sanitizeStartupError(error));
   await app.close();
   process.exitCode = 1;
 }

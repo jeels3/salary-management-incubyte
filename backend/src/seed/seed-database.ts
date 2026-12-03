@@ -41,7 +41,7 @@ async function runInsideTransaction<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   if (hasTransactionSupport(database)) {
-    return database.$transaction(work, { timeout: 120_000 });
+    return database.$transaction(work, { maxWait: 30_000, timeout: 120_000 });
   }
   return work(database);
 }
