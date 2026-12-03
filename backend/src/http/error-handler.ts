@@ -106,10 +106,12 @@ function mapFxErrorStatus(error: FxError): number {
 function mapPayrollErrorStatus(error: PayrollError): number {
   switch (error.code) {
     case "PAYROLL_NOT_FOUND":
+    case "SALARY_SLIP_NOT_FOUND":
     case "UNPAID_LEAVE_NOT_FOUND":
     case "EMPLOYEE_NOT_FOUND":
       return 404;
     case "PAYROLL_ALREADY_FINALIZED":
+    case "PAYROLL_NOT_FINALIZED":
     case "NO_ACTIVE_SALARY_STRUCTURE":
       return 409;
     case "INVALID_PAYROLL_PERIOD":

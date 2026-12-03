@@ -175,6 +175,13 @@ export class InMemoryPayrollRepository implements PayrollRepository {
     return this.records.find((r) => r.id === id) ?? null;
   }
 
+  async employeeExists(employeeId: string): Promise<boolean> {
+    return (
+      this.contexts.some((c) => c.employee.id === employeeId) ||
+      this.records.some((r) => r.employeeId === employeeId)
+    );
+  }
+
   async findRecordByEmployeeAndPeriod(
     employeeId: string,
     periodYear: number,

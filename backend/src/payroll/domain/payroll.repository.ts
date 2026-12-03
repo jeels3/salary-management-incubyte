@@ -118,6 +118,7 @@ export interface PayrollRepository {
   upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
   list(query: ListPayrollQuery): Promise<ListPayrollResult>;
   findById(id: string): Promise<PayrollRecord | null>;
+  employeeExists(employeeId: string): Promise<boolean>;
   findRecordByEmployeeAndPeriod(
     employeeId: string,
     periodYear: number,

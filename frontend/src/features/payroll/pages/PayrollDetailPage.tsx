@@ -162,6 +162,29 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     }
   }
 
+  async function handleDownloadSalarySlipPdf() {
+    if (!session || !record || record.status !== "FINALIZED") {
+      return;
+    }
+    setErrorMessage("");
+    setBusy(true);
+    try {
+      const periodLabel = `${record.periodYear}-${String(record.periodMonth).padStart(2, "0")}`;
+      await api.downloadSalarySlipPdfByPayrollId(
+        record.id,
+        `salary-slip-${record.employeeCodeSnapshot}-${periodLabel}.pdf`,
+      );
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      setErrorMessage(payrollErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function refreshRecordAndLeave(payrollId: string, employeeId: string, periodYear: number, periodMonth: number) {
     const [refreshed, entriesRes] = await Promise.all([
       api.getById(payrollId),
@@ -445,9 +468,27 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
                 </form>
               </>
             ) : (
-              <p className="directory-summary" style={{ marginBottom: 0 }}>
-                Finalized at {record.finalizedAt?.slice(0, 10) ?? ""}. Finalized payroll records are immutable.
-              </p>
+              <div className="draft-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <p className="directory-summary" style={{ marginBottom: 0 }}>
+                  Finalized at {record.finalizedAt?.slice(0, 10) ?? ""}. Finalized payroll records are immutable.
+                </p>
+                <div className="table-actions-row">
+                  <Link
+                    to={`/payroll/${record.id}/salary-slip`}
+                    className="secondary-button inline-button link-button"
+                  >
+                    View salary slip
+                  </Link>
+                  <button
+                    type="button"
+                    className="primary-button inline-button"
+                    disabled={busy}
+                    onClick={() => void handleDownloadSalarySlipPdf()}
+                  >
+                    {busy ? "Preparing PDF..." : "Download PDF"}
+                  </button>
+                </div>
+              </div>
             )}
           </section>
 

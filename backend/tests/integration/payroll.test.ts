@@ -503,6 +503,128 @@ it("keeps a single immutable finalized record when concurrent finalize requests 
   }
 });
 
+it("serves finalized salary slip JSON and PDF from PostgreSQL snapshots and blocks unfinalized/unpaid months", async () => {
+  await withDatabaseTransaction(async (transaction) => {
+    await seedCurrencies(transaction);
+    const app = buildApp({
+      authentication: createAuthenticationServices(transaction),
+      employees: createEmployeeService(transaction),
+      salaryComponents: createSalaryComponentService(transaction),
+      salaryStructures: createSalaryStructureService(transaction),
+      fx: createFxService(transaction),
+      payroll: createPayrollService(transaction),
+    });
+    await app.ready();
+    try {
+      const hrCredentials = { email: `hr-slip-${randomUUID()}@example.test`, password: "HrPass1!" };
+      await request(app.server).post("/auth/register").send(hrCredentials).expect(201);
+      const login = await request(app.server).post("/auth/login").send(hrCredentials).expect(200);
+      const authorization = `Bearer ${login.body.data.token}`;
+
+      const suffix = randomUUID().slice(0, 6).toUpperCase();
+      const empRes = await request(app.server)
+        .post("/employees")
+        .set("Authorization", authorization)
+        .send({
+          employeeCode: `EMP-SLIP-${suffix}`,
+          email: `slip-${suffix.toLowerCase()}@acme.test`,
+          fullName: "Neha Kulkarni",
+          country: "India",
+          department: "Engineering",
+          jobTitle: "Staff Engineer",
+          employmentType: "FULL_TIME",
+          joiningDate: "2026-04-01",
+        })
+        .expect(201);
+      const employeeId = empRes.body.data.id as string;
+
+      await transaction.salaryStructure.create({
+        data: {
+          employeeId,
+          employmentPeriodId: empRes.body.data.employmentPeriods[0].id,
+          currencyCode: "USD",
+          effectiveFrom: new Date("2026-04-01T00:00:00.000Z"),
+          components: {
+            create: [
+              {
+                componentCode: "BASIC",
+                componentName: "Basic Salary",
+                category: "EARNING",
+                calculationType: "FIXED",
+                percentageBasis: null,
+                isProratable: true,
+                value: "5000.00",
+                sortOrder: 0,
+              },
+              {
+                componentCode: "TAX",
+                componentName: "Withholding Tax",
+                category: "DEDUCTION",
+                calculationType: "PERCENTAGE",
+                percentageBasis: "GROSS",
+                isProratable: false,
+                value: "10",
+                sortOrder: 1,
+              },
+            ],
+          },
+        },
+      });
+
+      const generated = await request(app.server)
+        .post("/payroll/generate")
+        .set("Authorization", authorization)
+        .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5, employeeIds: [employeeId] })
+        .expect(200);
+      const recordId = generated.body.data.records[0].id as string;
+
+      await request(app.server)
+        .get(`/employees/${employeeId}/salary-slips/2026/4`)
+        .set("Authorization", authorization)
+        .expect(409);
+
+      await request(app.server)
+        .get(`/employees/${employeeId}/salary-slips/2026/5`)
+        .set("Authorization", authorization)
+        .expect(404);
+
+      await request(app.server)
+        .post(`/payroll/${recordId}/finalize`)
+        .set("Authorization", authorization)
+        .expect(200);
+
+      await transaction.employee.update({
+        where: { id: employeeId },
+        data: { department: "Platform" },
+      });
+
+      const slipRes = await request(app.server)
+        .get(`/employees/${employeeId}/salary-slips/2026/4`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(slipRes.body.data.employee.department).toBe("Engineering");
+      expect(Number(slipRes.body.data.totals.grossAmount)).toBe(5000);
+      expect(Number(slipRes.body.data.totals.deductionsAmount)).toBe(500);
+      expect(Number(slipRes.body.data.totals.netAmount)).toBe(4500);
+
+      const pdfRes = await request(app.server)
+        .get(`/employees/${employeeId}/salary-slips/2026/4/pdf`)
+        .set("Authorization", authorization)
+        .buffer(true)
+        .parse((res, callback) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => callback(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(pdfRes.headers["content-type"]).toContain("application/pdf");
+      expect((pdfRes.body as Buffer).subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 async function withDatabaseTransaction(verify: (transaction: Prisma.TransactionClient) => Promise<void>) {
   const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString) {

@@ -18,7 +18,6 @@ The backend uses Node.js, strict TypeScript, Fastify, Prisma and PostgreSQL, wit
 
 | File | Purpose |
 | --- | --- |
-| [Interview task](Interview-Task.docx) | Assessment brief and submission instructions |
 | [AGENTS.md](AGENTS.md) | Engineering and TDD instructions |
 | [Requirements](requirements.md) | One-page product scope |
 | [Specifications](specifications.md) | Functional requirements and approved payroll decisions |
@@ -73,15 +72,3 @@ Integration tests require the migrated local database. They use synthetic record
 ## Assessment deliverables
 
 One-page requirements, working backend and UI, relational database, seed script for 10,000 employees, deployed application, video demo, meaningful deterministic unit tests, incremental Git history and supporting engineering artifacts. Use AI intentionally and review its output.
-
-## 24-hour delivery plan
-
-| Hours | Checkpoint |
-| --- | --- |
-| 0–2 | Confirm the first slice and its acceptance criteria, review architecture, and confirm the Git repository and deployment path. |
-| 2–7 | Drive HR access and employee listing through TDD. Load 10,000 synthetic employees and verify the first deployed slice once authorized. |
-| 7–14 | Build salary assignment, calculation and history in small TDD cycles. |
-| 14–19 | Complete the reporting workflow and verify it with seeded data. Rehearse the deployed HR workflow. |
-| 19–24 | Run final tests and a clean setup check, fix defects, record the video, and prepare the repository link for the original email. |
-
-These checkpoints prioritize the demo workflow. Review any proposed scope reductions before implementing affected behavior. Confirm release gaps as soon as they threaten the deadline.

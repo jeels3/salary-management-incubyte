@@ -27,6 +27,7 @@ import { AnalyticsPage } from "../features/analytics/pages/AnalyticsPage";
 import { createPayrollApi, type PayrollApi } from "../features/payroll/api/payroll-api";
 import { PayrollDetailPage } from "../features/payroll/pages/PayrollDetailPage";
 import { PayrollPage } from "../features/payroll/pages/PayrollPage";
+import { SalarySlipPage } from "../features/payroll/pages/SalarySlipPage";
 
 const defaultAuthApi = createAuthApi();
 const defaultEmployeeApi = createEmployeeApi();
@@ -84,6 +85,7 @@ export function App({
           <Route path="/fx-rates" element={<FxRatesPage api={fxApi} />} />
           <Route path="/payroll" element={<PayrollPage api={payrollApi} employeeApi={employeeApi} />} />
           <Route path="/payroll/:id" element={<PayrollDetailPage api={payrollApi} />} />
+          <Route path="/payroll/:id/salary-slip" element={<SalarySlipPage api={payrollApi} />} />
           <Route path="/analytics" element={<AnalyticsPage api={analyticsApi} />} />
           <Route path="*" element={<Navigate to="/analytics" replace />} />
         </Routes>

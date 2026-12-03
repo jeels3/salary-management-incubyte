@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { PayrollService } from "./application/payroll.service.js";
+import { PdfkitSalarySlipRenderer } from "./infrastructure/pdfkit-salary-slip-renderer.js";
 import { PrismaPayrollRepository } from "./infrastructure/prisma-payroll.repository.js";
 
 export function createPayrollService(
@@ -15,5 +16,9 @@ export function createPayrollService(
     | "unpaidLeaveEntry"
   > & { $transaction?: PrismaClient["$transaction"] },
 ): PayrollService {
-  return new PayrollService(new PrismaPayrollRepository(database));
+  return new PayrollService(
+    new PrismaPayrollRepository(database),
+    () => new Date(),
+    new PdfkitSalarySlipRenderer(),
+  );
 }

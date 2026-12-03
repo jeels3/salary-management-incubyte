@@ -452,6 +452,14 @@ export class PrismaPayrollRepository implements PayrollRepository {
     return row ? mapFull(row) : null;
   }
 
+  async employeeExists(employeeId: string): Promise<boolean> {
+    const row = await this.database.employee.findUnique({
+      where: { id: employeeId },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async findRecordByEmployeeAndPeriod(
     employeeId: string,
     periodYear: number,

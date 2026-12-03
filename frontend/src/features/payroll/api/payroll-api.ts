@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createApiClient } from "../../../shared/api/api-client";
 import {
   bulkFinalizeResponseSchema,
@@ -8,6 +9,7 @@ import {
   listUnpaidLeaveEntriesResponseSchema,
   listUnpaidLeaveResponseSchema,
   payrollRecordResponseSchema,
+  salarySlipResponseSchema,
   unpaidLeaveEntriesResponseSchema,
   type PayrollStatus,
 } from "../schemas/payroll.schemas";
@@ -27,7 +29,10 @@ const errorMessages: Record<string, string> = {
   INVALID_PAYROLL_PERIOD: "Enter a valid payroll year and month.",
   INVALID_PAYDAY: "Payday must be between 1 and 28.",
   PAYROLL_NOT_FOUND: "This payroll record could not be found.",
+  PAYROLL_NOT_FINALIZED: "Payroll for this month is still a draft. Finalize it before generating a salary slip.",
+  SALARY_SLIP_NOT_FOUND: "This employee was not paid for the selected month.",
   UNPAID_LEAVE_NOT_FOUND: "This unpaid leave record could not be found.",
+  EMPLOYEE_NOT_FOUND: "This employee could not be found.",
   PAYROLL_ALREADY_FINALIZED: "Finalized payroll records are locked and cannot be modified.",
   EMPLOYEE_NOT_ELIGIBLE: "This employee has no eligible employment days in that month.",
   NO_ACTIVE_SALARY_STRUCTURE: "This employee has no active salary structure for that period.",
@@ -58,6 +63,77 @@ export interface UnpaidLeaveFilters {
   search?: string;
   page?: number;
   pageSize?: number;
+}
+
+const apiErrorBodySchema = z.object({
+  error: z.object({ code: z.string() }),
+});
+
+function extractFilenameFromHeader(header: string | null, fallback: string): string {
+  if (!header) {
+    return fallback;
+  }
+  const match = /filename="([^"]+)"/i.exec(header);
+  return match?.[1] ?? fallback;
+}
+
+async function downloadBinaryFile(
+  fetchRequest: typeof fetch,
+  url: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const send = () =>
+    fetchRequest(url, {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+
+  let response: Response;
+  try {
+    response = await send();
+    if (response.status === 401) {
+      const refresh = await fetchRequest("/api/auth/refresh", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (refresh.ok) {
+        response = await send();
+      }
+    }
+  } catch {
+    throw new PayrollApiError(0, "NETWORK_ERROR", "Unable to reach the server. Please try again.");
+  }
+
+  if (!response.ok) {
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new PayrollApiError(response.status, "HTTP_ERROR", "Something went wrong. Please try again.");
+    }
+    const parsed = apiErrorBodySchema.safeParse(payload);
+    const code = parsed.success ? parsed.data.error.code : "HTTP_ERROR";
+    const message = Object.hasOwn(errorMessages, code)
+      ? errorMessages[code]
+      : "Something went wrong. Please try again.";
+    throw new PayrollApiError(response.status, code, message);
+  }
+
+  const blob = await response.blob();
+  const filename = extractFilenameFromHeader(
+    response.headers.get("content-disposition"),
+    fallbackFilename,
+  );
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
@@ -100,6 +176,39 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
     async getById(id: string) {
       const body = await request(`/api/payroll/${encodeURIComponent(id)}`, payrollRecordResponseSchema);
       return body.data;
+    },
+
+    async getSalarySlip(employeeId: string, periodYear: number, periodMonth: number) {
+      const body = await request(
+        `/api/employees/${encodeURIComponent(employeeId)}/salary-slips/${periodYear}/${periodMonth}`,
+        salarySlipResponseSchema,
+      );
+      return body.data;
+    },
+
+    async getSalarySlipByPayrollId(id: string) {
+      const body = await request(
+        `/api/payroll/${encodeURIComponent(id)}/salary-slip`,
+        salarySlipResponseSchema,
+      );
+      return body.data;
+    },
+
+    async downloadSalarySlipPdf(employeeId: string, periodYear: number, periodMonth: number) {
+      const monthStr = String(periodMonth).padStart(2, "0");
+      await downloadBinaryFile(
+        fetchRequest,
+        `/api/employees/${encodeURIComponent(employeeId)}/salary-slips/${periodYear}/${periodMonth}/pdf`,
+        `salary-slip-${periodYear}-${monthStr}.pdf`,
+      );
+    },
+
+    async downloadSalarySlipPdfByPayrollId(id: string, fallbackFilename = "salary-slip.pdf") {
+      await downloadBinaryFile(
+        fetchRequest,
+        `/api/payroll/${encodeURIComponent(id)}/salary-slip.pdf`,
+        fallbackFilename,
+      );
     },
 
     async generate(input: { periodYear: number; periodMonth: number; paydayDay: number }) {
