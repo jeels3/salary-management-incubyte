@@ -25,6 +25,7 @@ The backend uses Node.js, strict TypeScript, Fastify, Prisma and PostgreSQL, wit
 | [Business rules](business-rules.md) | Domain constraints |
 | [Acceptance criteria](acceptance-criteria.md) | Observable behaviors and test priorities |
 | [HR authentication](docs/features/hr-authentication.md) | Registration, password and session decisions and verification |
+| [Architecture and trade-offs](docs/architecture.md) | System diagram, layer boundaries, trade-offs and 10k-employee scaling |
 | [Authentication API contract](backend/openapi.json) | OpenAPI request, response and bearer-session contract |
 
 ## Test-driven development
