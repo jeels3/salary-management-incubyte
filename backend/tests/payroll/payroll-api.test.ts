@@ -124,4 +124,158 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
       await app.close();
     }
   });
+
+  it("returns projected or scheduled next salary with full component breakdown via GET /employees/:employeeId/next-salary", async () => {
+    const { authentication } = createTestAuthentication();
+    const repository = new InMemoryPayrollRepository();
+    let currentNow = new Date("2026-05-01T10:00:00.000Z");
+    const payroll = new PayrollService(repository, () => currentNow);
+    const employeeId = "11111111-1111-4111-8111-111111111111";
+
+    repository.contexts.push({
+      employee: {
+        id: employeeId,
+        employeeCode: "EMP-001",
+        fullName: "Asha Rao",
+        country: "India",
+        department: "Engineering",
+        jobTitle: "Senior Engineer",
+        employmentType: "FULL_TIME",
+      },
+      employmentPeriod: {
+        id: "22222222-2222-4222-8222-222222222222",
+        startDate: "2026-04-16",
+        endDate: null,
+      },
+      salaryStructure: {
+        id: "33333333-3333-4333-8333-333333333333",
+        currencyCode: "INR",
+        currencyPrecision: 2,
+        components: [
+          {
+            code: "BASIC",
+            name: "Basic Salary",
+            category: "EARNING",
+            calculationType: "FIXED",
+            percentageBasis: null,
+            isProratable: true,
+            value: "170000.00",
+            sortOrder: 0,
+          },
+          {
+            code: "HRA",
+            name: "House Rent Allowance",
+            category: "EARNING",
+            calculationType: "PERCENTAGE",
+            percentageBasis: "BASIC",
+            isProratable: true,
+            value: "20",
+            sortOrder: 1,
+          },
+        ],
+      },
+    });
+    repository.rates.set("INR", [{ id: "44444444-4444-4444-8444-444444444444", effectiveDate: "2026-04-30", ratePerUsd: "85" }]);
+
+    const app = buildApp({ authentication, payroll });
+    await app.ready();
+    try {
+      await request(app.server).get(`/employees/${employeeId}/next-salary`).expect(401);
+
+      await request(app.server)
+        .post("/auth/register")
+        .send({ email: "hr@example.test", password: "HrPass1!" })
+        .expect(201);
+      const login = await request(app.server)
+        .post("/auth/login")
+        .send({ email: "hr@example.test", password: "HrPass1!" })
+        .expect(200);
+      const authorization = `Bearer ${login.body.data.token}`;
+
+      await request(app.server)
+        .get("/employees/00000000-0000-4000-8000-000000000099/next-salary")
+        .set("Authorization", authorization)
+        .expect(404);
+
+      const projected = await request(app.server)
+        .get(`/employees/${employeeId}/next-salary`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(projected.body.data).toMatchObject({
+        availability: "PROJECTED",
+        source: "PROJECTED",
+        periodYear: 2026,
+        periodMonth: 4,
+        paydayDate: null,
+        paydayWindowStart: "2026-05-01",
+        paydayWindowEnd: "2026-05-28",
+        eligibleDays: 15,
+        calendarDaysInMonth: 30,
+        currencyCode: "INR",
+        grossAmount: "102000.00",
+        netAmount: "102000.00",
+      });
+      expect(projected.body.data.components).toHaveLength(2);
+      expect(projected.body.data.components[1]).toMatchObject({
+        componentCode: "HRA",
+        calculatedAmount: "17000.00",
+      });
+
+      const gen = await request(app.server)
+        .post("/payroll/generate")
+        .set("Authorization", authorization)
+        .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(200);
+      const recordId = gen.body.data.records[0].id as string;
+
+      const scheduledDraft = await request(app.server)
+        .get(`/employees/${employeeId}/next-salary`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(scheduledDraft.body.data).toMatchObject({
+        availability: "SCHEDULED",
+        source: "PAYROLL_RECORD",
+        payrollRecordId: recordId,
+        payrollStatus: "DRAFT",
+        periodYear: 2026,
+        periodMonth: 4,
+        paydayDate: "2026-05-05",
+        grossAmount: "102000.00",
+      });
+
+      await request(app.server)
+        .post(`/payroll/${recordId}/finalize`)
+        .set("Authorization", authorization)
+        .expect(200);
+
+      const scheduledFinalized = await request(app.server)
+        .get(`/employees/${employeeId}/next-salary`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(scheduledFinalized.body.data).toMatchObject({
+        availability: "SCHEDULED",
+        source: "PAYROLL_RECORD",
+        payrollStatus: "FINALIZED",
+        paydayDate: "2026-05-05",
+      });
+
+      currentNow = new Date("2026-05-06T10:00:00.000Z");
+      const mayProjected = await request(app.server)
+        .get(`/employees/${employeeId}/next-salary`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(mayProjected.body.data).toMatchObject({
+        availability: "PROJECTED",
+        periodYear: 2026,
+        periodMonth: 5,
+        paydayWindowStart: "2026-06-01",
+        paydayWindowEnd: "2026-06-28",
+        eligibleDays: 31,
+        calendarDaysInMonth: 31,
+        grossAmount: "204000.00",
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });

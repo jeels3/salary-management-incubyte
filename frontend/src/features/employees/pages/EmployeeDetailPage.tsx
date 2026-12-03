@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
+import type { PayrollApi } from "../../payroll/api/payroll-api";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
 import type { SalaryStructureApi } from "../../salary-structures/api/salary-structure-api";
 import { EmployeeSalarySection } from "../../salary-structures/components/EmployeeSalarySection";
@@ -33,11 +34,13 @@ export function EmployeeDetailPage({
   salaryStructureApi,
   salaryTemplateApi,
   salaryComponentApi,
+  payrollApi,
 }: {
   api: EmployeeApi;
   salaryStructureApi: SalaryStructureApi;
   salaryTemplateApi: SalaryTemplateApi;
   salaryComponentApi: SalaryComponentApi;
+  payrollApi: PayrollApi;
 }) {
   const { id } = useParams<{ id: string }>();
   const { session, expireSession } = useAuth();
@@ -203,11 +206,11 @@ export function EmployeeDetailPage({
           {statusMessage && <div role="status" className="form-success">{statusMessage}</div>}
           {actionError && <div role="alert" className="form-alert">{actionError}</div>}
 
-          <div className="detail-grid">
+          <div className="detail-grid-compact">
             <section className="panel-card" aria-labelledby="edit-profile-heading">
               <h2 id="edit-profile-heading">Profile details</h2>
               <form onSubmit={handleSave} noValidate>
-                <div className="form-grid">
+                <div className="profile-form-grid">
                   <div className="field">
                     <label htmlFor={codeId}>Employee ID</label>
                     <input
@@ -300,64 +303,58 @@ export function EmployeeDetailPage({
                       ]}
                     />
                   </div>
-                </div>
-                <div className="form-actions">
-                  <button type="submit" className="primary-button inline-button" disabled={saving}>
-                    {saving ? "Saving…" : "Save changes"}
-                  </button>
+
+                  <div className="profile-save-slot">
+                    <button type="submit" className="primary-button inline-button" disabled={saving}>
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                  </div>
                 </div>
               </form>
             </section>
 
-            <div className="detail-side">
-              <section className="panel-card" aria-labelledby="lifecycle-heading">
-                <h2 id="lifecycle-heading">
-                  {employee.status === "ACTIVE" ? "End employment" : "Reactivate employee"}
-                </h2>
-                <p className="card-copy">
-                  {employee.status === "ACTIVE"
-                    ? "Deactivating preserves all history and invalidates any future salary revisions."
-                    : "Reactivating preserves previous periods and starts a new employment period."}
-                </p>
-                <form onSubmit={handleLifecycleSubmit} noValidate>
-                  <div className="field">
-                    <label htmlFor={lifecycleDateId}>
-                      {employee.status === "ACTIVE" ? "Last working date" : "New joining date"}
-                    </label>
-                    <input
-                      id={lifecycleDateId}
-                      type="date"
-                      value={lifecycleDate}
-                      disabled={lifecyclePending}
-                      onChange={(event) => {
-                        setLifecycleDate(event.target.value);
-                        setActionError("");
-                      }}
-                    />
-                  </div>
-                  <button type="submit" className="secondary-button" disabled={lifecyclePending}>
-                    {lifecyclePending
-                      ? "Updating…"
-                      : employee.status === "ACTIVE"
-                        ? "Deactivate employee"
-                        : "Reactivate employee"}
-                  </button>
-                </form>
-              </section>
+            <section className="panel-card" aria-labelledby="periods-heading">
+              <h2 id="periods-heading">Employment periods</h2>
+              <ul className="period-list">
+                {employee.employmentPeriods.map((period) => (
+                  <li key={period.id} className="period-item" data-testid="employment-period-row">
+                    <span>{period.startDate}</span>
+                    <span className="period-arrow" aria-hidden="true">→</span>
+                    <span>{period.endDate ?? "Present"}</span>
+                  </li>
+                ))}
+              </ul>
 
-              <section className="panel-card" aria-labelledby="periods-heading">
-                <h2 id="periods-heading">Employment periods</h2>
-                <ul className="period-list">
-                  {employee.employmentPeriods.map((period) => (
-                    <li key={period.id} className="period-item" data-testid="employment-period-row">
-                      <span>{period.startDate}</span>
-                      <span className="period-arrow" aria-hidden="true">→</span>
-                      <span>{period.endDate ?? "Present"}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            </div>
+              <div className="lifecycle-divider" />
+
+              <h2 id="lifecycle-heading" style={{ marginBottom: "6px" }}>
+                {employee.status === "ACTIVE" ? "End employment" : "Reactivate employee"}
+              </h2>
+              <form className="lifecycle-inline-form" onSubmit={handleLifecycleSubmit} noValidate>
+                <div className="field">
+                  <label htmlFor={lifecycleDateId}>
+                    {employee.status === "ACTIVE" ? "Last working date" : "New joining date"}
+                  </label>
+                  <input
+                    id={lifecycleDateId}
+                    type="date"
+                    value={lifecycleDate}
+                    disabled={lifecyclePending}
+                    onChange={(event) => {
+                      setLifecycleDate(event.target.value);
+                      setActionError("");
+                    }}
+                  />
+                </div>
+                <button type="submit" className="secondary-button" disabled={lifecyclePending}>
+                  {lifecyclePending
+                    ? "Updating…"
+                    : employee.status === "ACTIVE"
+                      ? "Deactivate employee"
+                      : "Reactivate employee"}
+                </button>
+              </form>
+            </section>
           </div>
 
           <EmployeeSalarySection
@@ -365,6 +362,7 @@ export function EmployeeDetailPage({
             structureApi={salaryStructureApi}
             templateApi={salaryTemplateApi}
             componentApi={salaryComponentApi}
+            payrollApi={payrollApi}
             onUnauthorized={expireSession}
           />
         </>

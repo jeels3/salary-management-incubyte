@@ -72,6 +72,7 @@ export function App({
                 salaryStructureApi={salaryStructureApi}
                 salaryTemplateApi={salaryTemplateApi}
                 salaryComponentApi={salaryComponentApi}
+                payrollApi={payrollApi}
               />
             }
           />

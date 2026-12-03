@@ -17,6 +17,8 @@ export interface SalaryStructureComponentSnapshot {
   percentageBasis: PercentageBasis | null;
   isProratable: boolean;
   value: string;
+  baseAmount: string;
+  calculatedAmount: string;
   sortOrder: number;
 }
 

@@ -170,6 +170,41 @@ export interface ListPayrollResult {
   pageSize: number;
 }
 
+export type NextSalaryAvailability = "SCHEDULED" | "PROJECTED" | "UNAVAILABLE";
+export type NextSalaryUnavailableReason =
+  | "INACTIVE_EMPLOYEE"
+  | "NO_ACTIVE_SALARY_STRUCTURE"
+  | "NOT_ELIGIBLE"
+  | "DEDUCTIONS_EXCEED_GROSS";
+
+export interface EmployeeNextSalary {
+  availability: NextSalaryAvailability;
+  source: "PAYROLL_RECORD" | "PROJECTED" | null;
+  payrollRecordId: string | null;
+  payrollStatus: PayrollStatus | null;
+  periodYear: number | null;
+  periodMonth: number | null;
+  paydayDate: string | null;
+  paydayWindowStart: string | null;
+  paydayWindowEnd: string | null;
+  eligibleDays: number | null;
+  calendarDaysInMonth: number | null;
+  currencyCode: string | null;
+  appliedFxRate: string | null;
+  grossAmount: string | null;
+  deductionsAmount: string | null;
+  netAmount: string | null;
+  employerContributionsAmount: string | null;
+  ctcAmount: string | null;
+  grossUsd: string | null;
+  deductionsUsd: string | null;
+  netUsd: string | null;
+  employerContributionsUsd: string | null;
+  ctcUsd: string | null;
+  components: CalculatedPayrollComponent[];
+  reason: NextSalaryUnavailableReason | null;
+}
+
 export type PayrollErrorCode =
   | "INVALID_PAYROLL_PERIOD"
   | "INVALID_PAYDAY"

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PayrollService } from "../../src/payroll/application/payroll.service.js";
 import type {
+  EmployeePayrollScheduleContext,
   FinalizePayrollResult,
   PayrollEligibleEmployeeContext,
   PayrollRepository,
@@ -140,6 +141,19 @@ export class InMemoryPayrollRepository implements PayrollRepository {
 
   async findById(id: string): Promise<PayrollRecord | null> {
     return this.records.find((r) => r.id === id) ?? null;
+  }
+
+  async findEmployeeScheduleContext(employeeId: string): Promise<EmployeePayrollScheduleContext | null> {
+    const context = this.contexts.find((item) => item.employee.id === employeeId);
+    if (!context) {
+      return null;
+    }
+    return {
+      employeeId,
+      status: context.employmentPeriod && context.employmentPeriod.endDate === null ? "ACTIVE" : "INACTIVE",
+      employmentPeriods: context.employmentPeriod ? [context.employmentPeriod] : [],
+      records: this.records.filter((record) => record.employeeId === employeeId),
+    };
   }
 
   async updateDraftPayday(id: string, paydayDay: number, paydayDate: string): Promise<PayrollRecord | null> {

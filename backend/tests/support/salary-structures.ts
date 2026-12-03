@@ -101,6 +101,9 @@ export class InMemorySalaryStructureRepository implements SalaryStructureReposit
     this.sequence += 1;
     const now = new Date(Date.UTC(2026, 0, 1, 0, 0, this.sequence)).toISOString();
 
+    const calculatedByCode = new Map(
+      calculated.components.map((component) => [component.code, component]),
+    );
     const created: SalaryStructure = {
       id: `50000000-0000-4000-8000-${String(this.sequence).padStart(12, "0")}`,
       employeeId: data.employeeId,
@@ -112,10 +115,15 @@ export class InMemorySalaryStructureRepository implements SalaryStructureReposit
       effectiveFrom: data.effectiveFrom,
       effectiveTo: data.effectiveTo,
       status: "ACTIVE",
-      components: data.components.map((item, idx) => ({
-        id: `60000000-0000-4000-8000-${String(this.sequence * 100 + idx + 1).padStart(12, "0")}`,
-        ...item,
-      })),
+      components: data.components.map((item, idx) => {
+        const calculatedItem = calculatedByCode.get(item.componentCode.trim().toUpperCase());
+        return {
+          id: `60000000-0000-4000-8000-${String(this.sequence * 100 + idx + 1).padStart(12, "0")}`,
+          ...item,
+          baseAmount: calculatedItem?.baseAmount ?? item.value,
+          calculatedAmount: calculatedItem?.calculatedAmount ?? item.value,
+        };
+      }),
       totals: calculated.totals,
       createdAt: now,
       updatedAt: now,

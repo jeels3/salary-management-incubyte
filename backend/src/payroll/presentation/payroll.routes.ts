@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { PayrollService } from "../application/payroll.service.js";
 import {
   bulkFinalizePayrollBodySchema,
+  employeeNextSalaryParamSchema,
   generatePayrollBodySchema,
   listPayrollQuerySchema,
   payrollIdParamSchema,
@@ -9,6 +10,12 @@ import {
 } from "./payroll.schemas.js";
 
 export function registerPayrollRoutes(app: FastifyInstance, payroll: PayrollService) {
+  app.get("/employees/:employeeId/next-salary", async (request, reply) => {
+    const { employeeId } = employeeNextSalaryParamSchema.parse(request.params);
+    const nextSalary = await payroll.getNextSalary(employeeId);
+    return reply.status(200).send({ data: nextSalary });
+  });
+
   app.get("/payroll", async (request, reply) => {
     const query = listPayrollQuerySchema.parse(request.query);
     const result = await payroll.list(query);

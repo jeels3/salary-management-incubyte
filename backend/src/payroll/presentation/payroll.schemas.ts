@@ -4,6 +4,10 @@ export const payrollIdParamSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const employeeNextSalaryParamSchema = z.object({
+  employeeId: z.string().uuid(),
+});
+
 export const generatePayrollBodySchema = z.object({
   periodYear: z.number().int().min(2000).max(2100),
   periodMonth: z.number().int().min(1).max(12),

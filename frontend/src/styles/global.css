@@ -1323,6 +1323,91 @@ a.table-link:hover {
   align-items: start;
 }
 
+.detail-grid-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+
+.detail-grid-compact > .panel-card {
+  margin-bottom: 0;
+  padding: 16px 20px;
+}
+
+.detail-grid-compact h2 {
+  font-size: 1rem;
+  margin-bottom: 12px;
+}
+
+.profile-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+
+.profile-form-grid .field {
+  margin-bottom: 0;
+}
+
+.profile-form-grid .field label {
+  font-size: 0.78125rem;
+  margin-bottom: 4px;
+}
+
+.profile-form-grid .field input,
+.profile-form-grid .select-trigger {
+  height: 38px;
+  min-height: 38px;
+  font-size: 0.875rem;
+}
+
+.profile-save-slot {
+  display: flex;
+  align-items: flex-end;
+}
+
+.profile-save-slot .primary-button {
+  width: 100%;
+  min-height: 38px;
+  height: 38px;
+}
+
+.lifecycle-divider {
+  margin: 12px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.lifecycle-inline-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lifecycle-inline-form .field {
+  flex: 1 1 150px;
+  margin-bottom: 0;
+}
+
+.lifecycle-inline-form .field label {
+  font-size: 0.78125rem;
+  margin-bottom: 4px;
+}
+
+.lifecycle-inline-form .field input {
+  height: 38px;
+  font-size: 0.875rem;
+}
+
+.lifecycle-inline-form .secondary-button {
+  min-height: 38px;
+  height: 38px;
+  padding: 6px 14px;
+}
+
 .detail-side {
   display: flex;
   flex-direction: column;
@@ -1476,7 +1561,175 @@ a.table-link:hover {
 }
 
 .salary-section {
-  margin-top: 20px;
+  margin-top: 0;
+  padding: 18px 20px;
+}
+
+.salary-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 14px;
+}
+
+.salary-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.lookup-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.lookup-inline .field {
+  margin-bottom: 0;
+  min-width: 160px;
+}
+
+.lookup-inline .field label {
+  font-size: 0.75rem;
+  margin-bottom: 3px;
+}
+
+.lookup-inline .field input {
+  height: 38px;
+  font-size: 0.875rem;
+}
+
+.lookup-inline .secondary-button,
+.salary-toolbar-controls .primary-button {
+  min-height: 38px;
+  height: 38px;
+}
+
+.next-salary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border: 1px solid #c2ded3;
+  border-radius: var(--radius-md);
+  background: #f3faf6;
+}
+
+.next-salary-strip.unavailable {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+}
+
+.next-salary-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.next-salary-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.next-salary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+}
+
+.next-salary-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.next-salary-metric span {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.next-salary-metric strong {
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.section-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  background: #edf2f4;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+}
+
+.section-tab-button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.section-tab-button:hover {
+  color: var(--ink-strong);
+}
+
+.section-tab-button.active {
+  background: var(--surface);
+  color: var(--ink-strong);
+  box-shadow: 0 1px 3px rgba(11, 32, 42, 0.08);
+}
+
+.range-link-button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.range-link-button:hover {
+  text-decoration: underline;
+}
+
+.range-link-button > span:first-child {
+  white-space: nowrap;
+}
+
+.range-link-hint {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .lookup-bar {
@@ -1775,8 +2028,12 @@ a.table-link:hover {
     max-height: none;
     overflow-y: visible;
   }
-  .detail-grid {
+  .detail-grid,
+  .detail-grid-compact {
     grid-template-columns: 1fr;
+  }
+  .profile-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1849,6 +2106,9 @@ a.table-link:hover {
   .account-card dl > div {
     grid-template-columns: 1fr;
     gap: 6px;
+  }
+  .profile-form-grid {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -138,9 +138,18 @@ test("assign template with overrides, create first-of-month revision, and query 
   await expect(editDialog).toHaveCount(0);
 
   await expect(salarySection.locator("[data-testid='salary-structure-row']")).toHaveCount(3);
-  await expect(
-    salarySection.locator("[data-testid='salary-structure-row']", { hasText: "5625.00" }).first(),
-  ).toContainText("ACTIVE");
+  const activeMayRow = salarySection
+    .locator("[data-testid='salary-structure-row']", { hasText: "5625.00" })
+    .first();
+  await expect(activeMayRow).toContainText("ACTIVE");
+  await activeMayRow.getByRole("button", { name: /2026-05-01/ }).click();
+  const detailDialog = page.getByRole("dialog", { name: /Salary structure/ });
+  await expect(detailDialog).toBeVisible();
+  await expect(detailDialog).toContainText("4500.00");
+  await expect(detailDialog).toContainText("1125.00");
+  await detailDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(detailDialog).toHaveCount(0);
+
   await salarySection.getByLabel("As-of date").fill("2026-05-15");
   await salarySection.getByRole("button", { name: "Lookup" }).click();
   await expect(salarySection.getByRole("region", { name: "Applicable salary" })).toContainText("5625.00");

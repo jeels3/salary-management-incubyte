@@ -91,6 +91,8 @@ describe("SalaryStructureService - initial assignment", () => {
       percentageBasis: "BASIC",
       isProratable: true,
       value: "25",
+      baseAmount: "4000.00",
+      calculatedAmount: "1000.00",
     });
     expect(assigned.totals).toStrictEqual({
       gross: "5000.00",

@@ -1,4 +1,4 @@
-import type { EmploymentType } from "../../employees/domain/employee.types.js";
+import type { EmployeeStatus, EmploymentType } from "../../employees/domain/employee.types.js";
 import type {
   BulkFinalizePayrollResult,
   CalculatedPayrollComponent,
@@ -8,6 +8,17 @@ import type {
   PayrollRecord,
   PayrollRecordSummary,
 } from "./payroll.types.js";
+
+export interface EmployeePayrollScheduleContext {
+  employeeId: string;
+  status: EmployeeStatus;
+  employmentPeriods: Array<{
+    id: string;
+    startDate: string;
+    endDate: string | null;
+  }>;
+  records: PayrollRecord[];
+}
 
 export interface PayrollEligibleEmployeeContext {
   employee: {
@@ -92,6 +103,7 @@ export interface PayrollRepository {
   upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
   list(query: ListPayrollQuery): Promise<ListPayrollResult>;
   findById(id: string): Promise<PayrollRecord | null>;
+  findEmployeeScheduleContext(employeeId: string): Promise<EmployeePayrollScheduleContext | null>;
   updateDraftPayday(id: string, paydayDay: number, paydayDate: string): Promise<PayrollRecord | null>;
   finalizeById(id: string, finalizedAt: Date): Promise<FinalizePayrollResult>;
   bulkFinalizeForPeriod(

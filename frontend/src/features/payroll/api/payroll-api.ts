@@ -1,6 +1,7 @@
 import { createApiClient } from "../../../shared/api/api-client";
 import {
   bulkFinalizeResponseSchema,
+  employeeNextSalaryResponseSchema,
   generatePayrollResponseSchema,
   listPayrollResponseSchema,
   payrollRecordResponseSchema,
@@ -38,6 +39,7 @@ export interface PayrollFilters {
   periodYear?: number;
   periodMonth?: number;
   status?: PayrollStatus;
+  employeeId?: string;
   search?: string;
   page?: number;
   pageSize?: number;
@@ -62,6 +64,9 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
       }
       if (filters.status) {
         params.set("status", filters.status);
+      }
+      if (filters.employeeId) {
+        params.set("employeeId", filters.employeeId);
       }
       if (filters.search?.trim()) {
         params.set("search", filters.search.trim());
@@ -125,6 +130,14 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
         method: "POST",
         body: JSON.stringify(input),
       });
+      return body.data;
+    },
+
+    async getNextByEmployee(employeeId: string) {
+      const body = await request(
+        `/api/employees/${encodeURIComponent(employeeId)}/next-salary`,
+        employeeNextSalaryResponseSchema,
+      );
       return body.data;
     },
   };

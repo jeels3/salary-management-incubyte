@@ -17,6 +17,8 @@ export const salaryStructureComponentSchema = z.object({
   percentageBasis: percentageBasisSchema.nullable(),
   isProratable: z.boolean(),
   value: z.string(),
+  baseAmount: z.string(),
+  calculatedAmount: z.string(),
   sortOrder: z.number().int(),
 });
 

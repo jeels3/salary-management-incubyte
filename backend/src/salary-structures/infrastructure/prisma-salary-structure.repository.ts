@@ -53,6 +53,10 @@ export function mapSalaryStructureRecord(record: StructureRecordWithRelations): 
     })),
   });
 
+  const calculatedByCode = new Map(
+    calculated.components.map((component) => [component.code, component]),
+  );
+
   return {
     id: record.id,
     employeeId: record.employeeId,
@@ -64,18 +68,23 @@ export function mapSalaryStructureRecord(record: StructureRecordWithRelations): 
     effectiveFrom: toIsoDate(record.effectiveFrom),
     effectiveTo: record.effectiveTo ? toIsoDate(record.effectiveTo) : null,
     status: record.status,
-    components: record.components.map((item) => ({
-      id: item.id,
-      componentId: item.componentId,
-      componentCode: item.componentCode,
-      componentName: item.componentName,
-      category: item.category,
-      calculationType: item.calculationType,
-      percentageBasis: item.percentageBasis,
-      isProratable: item.isProratable,
-      value: item.value.toString(),
-      sortOrder: item.sortOrder,
-    })),
+    components: record.components.map((item) => {
+      const calculatedItem = calculatedByCode.get(item.componentCode.trim().toUpperCase());
+      return {
+        id: item.id,
+        componentId: item.componentId,
+        componentCode: item.componentCode,
+        componentName: item.componentName,
+        category: item.category,
+        calculationType: item.calculationType,
+        percentageBasis: item.percentageBasis,
+        isProratable: item.isProratable,
+        value: item.value.toString(),
+        baseAmount: calculatedItem?.baseAmount ?? item.value.toString(),
+        calculatedAmount: calculatedItem?.calculatedAmount ?? item.value.toString(),
+        sortOrder: item.sortOrder,
+      };
+    }),
     totals: calculated.totals,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),

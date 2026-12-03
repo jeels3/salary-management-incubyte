@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
 import { toIsoDate, toUtcDate } from "../../employees/infrastructure/prisma-employee.repository.js";
 import type {
+  EmployeePayrollScheduleContext,
   FinalizePayrollResult,
   PayrollEligibleEmployeeContext,
   PayrollRepository,
@@ -408,6 +409,32 @@ export class PrismaPayrollRepository implements PayrollRepository {
       include: { components: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
     });
     return row ? mapFull(row) : null;
+  }
+
+  async findEmployeeScheduleContext(employeeId: string): Promise<EmployeePayrollScheduleContext | null> {
+    const employee = await this.database.employee.findUnique({
+      where: { id: employeeId },
+      include: {
+        employmentPeriods: { orderBy: [{ startDate: "asc" }] },
+        payrollRecords: {
+          orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
+          include: { components: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
+        },
+      },
+    });
+    if (!employee) {
+      return null;
+    }
+    return {
+      employeeId: employee.id,
+      status: employee.status,
+      employmentPeriods: employee.employmentPeriods.map((period) => ({
+        id: period.id,
+        startDate: toIsoDate(period.startDate),
+        endDate: period.endDate ? toIsoDate(period.endDate) : null,
+      })),
+      records: employee.payrollRecords.map(mapFull),
+    };
   }
 
   async updateDraftPayday(id: string, paydayDay: number, paydayDate: string): Promise<PayrollRecord | null> {

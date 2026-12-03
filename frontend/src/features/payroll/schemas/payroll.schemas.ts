@@ -58,6 +58,59 @@ export const payrollRecordSchema = payrollRecordSummarySchema.extend({
   components: z.array(payrollComponentSchema),
 });
 
+export const nextSalaryComponentSchema = z.object({
+  componentCode: z.string(),
+  componentName: z.string(),
+  category: z.enum(["EARNING", "DEDUCTION", "EMPLOYER_CONTRIBUTION"]),
+  calculationType: z.enum(["FIXED", "PERCENTAGE"]),
+  percentageBasis: z.enum(["BASIC", "GROSS"]).nullable(),
+  isProratable: z.boolean(),
+  configuredValue: z.string(),
+  baseAmount: z.string(),
+  calculatedAmount: z.string(),
+  calculatedAmountUsd: z.string().nullable(),
+  sortOrder: z.number().int(),
+});
+
+export const employeeNextSalarySchema = z.object({
+  availability: z.enum(["SCHEDULED", "PROJECTED", "UNAVAILABLE"]),
+  source: z.enum(["PAYROLL_RECORD", "PROJECTED"]).nullable(),
+  payrollRecordId: z.string().uuid().nullable(),
+  payrollStatus: payrollStatusSchema.nullable(),
+  periodYear: z.number().int().nullable(),
+  periodMonth: z.number().int().nullable(),
+  paydayDate: z.string().nullable(),
+  paydayWindowStart: z.string().nullable(),
+  paydayWindowEnd: z.string().nullable(),
+  eligibleDays: z.number().int().nullable(),
+  calendarDaysInMonth: z.number().int().nullable(),
+  currencyCode: z.string().length(3).nullable(),
+  appliedFxRate: z.string().nullable(),
+  grossAmount: z.string().nullable(),
+  deductionsAmount: z.string().nullable(),
+  netAmount: z.string().nullable(),
+  employerContributionsAmount: z.string().nullable(),
+  ctcAmount: z.string().nullable(),
+  grossUsd: z.string().nullable(),
+  deductionsUsd: z.string().nullable(),
+  netUsd: z.string().nullable(),
+  employerContributionsUsd: z.string().nullable(),
+  ctcUsd: z.string().nullable(),
+  components: z.array(nextSalaryComponentSchema),
+  reason: z
+    .enum([
+      "INACTIVE_EMPLOYEE",
+      "NO_ACTIVE_SALARY_STRUCTURE",
+      "NOT_ELIGIBLE",
+      "DEDUCTIONS_EXCEED_GROSS",
+    ])
+    .nullable(),
+});
+
+export const employeeNextSalaryResponseSchema = z.object({
+  data: employeeNextSalarySchema,
+});
+
 export const listPayrollResponseSchema = z.object({
   data: z.object({
     items: z.array(payrollRecordSummarySchema),
@@ -125,6 +178,8 @@ export type PayrollStatus = z.infer<typeof payrollStatusSchema>;
 export type PayrollComponent = z.infer<typeof payrollComponentSchema>;
 export type PayrollRecordSummary = z.infer<typeof payrollRecordSummarySchema>;
 export type PayrollRecord = z.infer<typeof payrollRecordSchema>;
+export type NextSalaryComponent = z.infer<typeof nextSalaryComponentSchema>;
+export type EmployeeNextSalary = z.infer<typeof employeeNextSalarySchema>;
 export type GeneratePayrollResult = z.infer<typeof generatePayrollResponseSchema>["data"];
 export type ListPayrollResult = z.infer<typeof listPayrollResponseSchema>["data"];
 
