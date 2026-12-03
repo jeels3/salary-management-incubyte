@@ -190,12 +190,11 @@ export function EmployeeDetailPage({
 
       {!loading && employee && formValues && (
         <>
-          <div className="page-header-row">
+          <div className="page-header-row compact-page-header">
             <div>
-              <span className="section-tag"><span className="tag-line" />{employee.employeeCode}</span>
               <h1>{employee.fullName}</h1>
               <p className="workspace-description">
-                {employee.jobTitle} · {employee.department} · {employee.country}
+                {employee.employeeCode} · {employee.jobTitle} · {employee.department} · {employee.country}
               </p>
             </div>
             <span className={employee.status === "ACTIVE" ? "status-pill active" : "status-pill inactive"}>

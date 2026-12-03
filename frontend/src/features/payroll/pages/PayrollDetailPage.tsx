@@ -144,9 +144,8 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
           ← Back to payroll
         </Link>
       </div>
-      <div className="page-header-row">
+      <div className="page-header-row compact-page-header">
         <div>
-          <span className="section-tag"><span className="tag-line" />PAYROLL RECORD</span>
           <h1>
             {record
               ? `${record.employeeNameSnapshot} (${record.employeeCodeSnapshot})`

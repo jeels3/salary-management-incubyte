@@ -105,27 +105,6 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
 
   return (
     <WorkspaceLayout>
-      <div className="page-header-row">
-        <div>
-          <span className="section-tag"><span className="tag-line" />COMPENSATION MASTER</span>
-          <h1>Salary components</h1>
-          <p className="workspace-description">
-            Configure earnings, deductions, employer contributions, calculation bases, and proration rules.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="primary-button inline-button"
-          onClick={() => {
-            setStatusMessage("");
-            setEditingComponent(null);
-            setFormOpen(true);
-          }}
-        >
-          Add component
-        </button>
-      </div>
-
       {statusMessage && <div className="form-success" role="status">{statusMessage}</div>}
       {loadError && <div className="form-alert" role="alert">{loadError}</div>}
 
@@ -233,12 +212,25 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
       </section>
 
       <section className="panel-card" aria-label="Salary components directory">
-        <div className="directory-summary">
-          <span>
-            {loading
-              ? "Loading salary components…"
-              : `${components.length} component${components.length === 1 ? "" : "s"}`}
-          </span>
+        <div className="panel-header" style={{ marginBottom: "12px" }}>
+          <div className="directory-summary" style={{ margin: 0 }}>
+            <span>
+              {loading
+                ? "Loading salary components…"
+                : `${components.length} component${components.length === 1 ? "" : "s"}`}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="primary-button inline-button compact-action-button"
+            onClick={() => {
+              setStatusMessage("");
+              setEditingComponent(null);
+              setFormOpen(true);
+            }}
+          >
+            Add component
+          </button>
         </div>
 
         {!loading && components.length === 0 ? (

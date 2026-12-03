@@ -254,32 +254,93 @@ export function FxRatesPage({ api }: { api: FxApi }) {
 
   return (
     <WorkspaceLayout>
-      <div className="page-header-row">
-        <div>
-          <span className="section-tag"><span className="tag-line" />COMPENSATION &amp; FX</span>
-          <h1>Currencies and FX rates</h1>
-          <p className="workspace-description">
-            Manage supported currencies, record effective-dated USD exchange rates, and verify historical conversions.
-          </p>
-        </div>
-      </div>
       {loadError ? (
         <div role="alert" className="form-alert">
           {loadError}
         </div>
       ) : null}
 
+      <section className="panel-card fx-tester-card" aria-labelledby={convertSectionHeadingId}>
+        <div className="fx-tester-header">
+          <h2 id={convertSectionHeadingId}>USD conversion tester</h2>
+          <p className="fx-tester-helper">
+            Uses the latest rate effective on or before the selected as-of date.
+          </p>
+        </div>
+
+        <form onSubmit={handleConvert} noValidate>
+          <div className="fx-tester-row">
+            <div className="field">
+              <label htmlFor={convertCurrencyId}>Currency</label>
+              <Select
+                id={convertCurrencyId}
+                value={convertCurrencyCode}
+                onChange={(nextValue) => setConvertCurrencyCode(nextValue)}
+                options={activeCurrencies.map((currency) => ({
+                  value: currency.code,
+                  label: `${currency.code} — ${currency.name}`,
+                }))}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={convertAmountId}>Local amount</label>
+              <input
+                id={convertAmountId}
+                type="text"
+                inputMode="decimal"
+                value={convertAmount}
+                onChange={(event) => setConvertAmount(event.target.value)}
+                placeholder="100000"
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={convertDateId}>As-of date</label>
+              <input
+                id={convertDateId}
+                type="date"
+                value={convertAsOf}
+                onChange={(event) => setConvertAsOf(event.target.value)}
+              />
+            </div>
+
+            <button type="submit" className="primary-button inline-button" disabled={converting}>
+              {converting ? "Converting..." : "Convert to USD"}
+            </button>
+          </div>
+        </form>
+
+        {convertError ? (
+          <div role="alert" className="form-alert" style={{ marginTop: "12px", marginBottom: 0 }}>
+            {convertError}
+          </div>
+        ) : null}
+
+        {convertResult ? (
+          <div
+            role="status"
+            style={{ marginTop: "12px", marginBottom: 0 }}
+            className={convertResult.result.conversionAvailable ? "form-success" : "form-alert"}
+          >
+            {convertResult.result.conversionAvailable
+              ? `${convertResult.result.usdAmount} USD (from ${convertResult.amount} ${convertResult.currencyCode} at rate ${convertResult.result.appliedFxRate} effective ${convertResult.result.effectiveDate})`
+              : `USD conversion is unavailable for ${convertResult.currencyCode} as of ${convertResult.asOf} because no effective FX rate exists on or before that date.`}
+          </div>
+        ) : null}
+      </section>
+
       <div className="fx-top-grid">
-        <section className="panel-card" aria-labelledby={currencySectionHeadingId}>
-          <div className="panel-header">
+        <section className="panel-card fx-directory-card" aria-labelledby={currencySectionHeadingId}>
+          <div className="panel-header" style={{ marginBottom: "6px" }}>
             <h2 id={currencySectionHeadingId}>Supported currencies</h2>
           </div>
-          <p className="panel-helper">
-            Enable currencies for salary packages and payroll. USD is the reporting base currency.
+          <p className="fx-panel-helper">
+            Enable currencies for salary packages. USD is the base currency.
           </p>
 
-          <form onSubmit={handleCreateCurrency} className="section-form-block" noValidate>
-            <div className="form-grid">
+          <form onSubmit={handleCreateCurrency} className="fx-inline-form-block" noValidate>
+            <div className="fx-inline-form fx-currency-form">
               <div className="field">
                 <label htmlFor={currencyCodeId}>Currency code</label>
                 <input
@@ -319,11 +380,9 @@ export function FxRatesPage({ api }: { api: FxApi }) {
                   ]}
                 />
               </div>
-            </div>
 
-            <div className="form-actions">
               <button type="submit" className="primary-button inline-button" disabled={currencySubmitting}>
-                {currencySubmitting ? "Adding currency..." : "Add currency"}
+                {currencySubmitting ? "Adding..." : "Add currency"}
               </button>
             </div>
           </form>
@@ -338,7 +397,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
           {loading ? (
             <p className="directory-summary">Loading currencies...</p>
           ) : (
-            <div className="table-scroll">
+            <div className="table-scroll table-scroll-records fx-table-scroll">
               <table className="data-table data-table-compact">
                 <thead>
                   <tr>
@@ -388,16 +447,16 @@ export function FxRatesPage({ api }: { api: FxApi }) {
           )}
         </section>
 
-        <section className="panel-card" aria-labelledby={rateSectionHeadingId}>
-          <div className="panel-header">
+        <section className="panel-card fx-directory-card" aria-labelledby={rateSectionHeadingId}>
+          <div className="panel-header" style={{ marginBottom: "6px" }}>
             <h2 id={rateSectionHeadingId}>Exchange rates</h2>
           </div>
-          <p className="panel-helper">
-            Enter local currency units per 1 USD (e.g., 1 USD = 85.00 INR). Recorded effective-dated rates are immutable.
+          <p className="fx-panel-helper">
+            Local units per 1 USD (e.g., 85.00 INR). Recorded rates are immutable.
           </p>
 
-          <form onSubmit={handleCreateRate} className="section-form-block" noValidate>
-            <div className="form-grid">
+          <form onSubmit={handleCreateRate} className="fx-inline-form-block" noValidate>
+            <div className="fx-inline-form fx-rate-form">
               <div className="field">
                 <label htmlFor={rateCurrencyId}>Currency</label>
                 <Select
@@ -434,15 +493,13 @@ export function FxRatesPage({ api }: { api: FxApi }) {
                   onChange={(event) => setRateEffectiveDate(event.target.value)}
                 />
               </div>
-            </div>
 
-            <div className="form-actions">
               <button
                 type="submit"
                 className="primary-button inline-button"
                 disabled={rateSubmitting || activeNonUsdCurrencies.length === 0}
               >
-                {rateSubmitting ? "Saving rate..." : "Save rate"}
+                {rateSubmitting ? "Saving..." : "Save rate"}
               </button>
             </div>
           </form>
@@ -459,7 +516,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
           ) : fxRates.length === 0 ? (
             <p className="directory-summary">No FX rates recorded yet.</p>
           ) : (
-            <div className="table-scroll">
+            <div className="table-scroll table-scroll-records fx-table-scroll">
               <table className="data-table data-table-compact">
                 <thead>
                   <tr>
@@ -484,78 +541,6 @@ export function FxRatesPage({ api }: { api: FxApi }) {
           )}
         </section>
       </div>
-
-      <section className="panel-card" aria-labelledby={convertSectionHeadingId}>
-        <div className="panel-header">
-          <h2 id={convertSectionHeadingId}>USD conversion tester</h2>
-        </div>
-        <p className="panel-helper">
-          Check how local amounts convert to USD using the latest rate effective on or before the selected as-of date.
-        </p>
-
-        <form onSubmit={handleConvert} noValidate>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor={convertCurrencyId}>Currency</label>
-              <Select
-                id={convertCurrencyId}
-                value={convertCurrencyCode}
-                onChange={(nextValue) => setConvertCurrencyCode(nextValue)}
-                options={activeCurrencies.map((currency) => ({
-                  value: currency.code,
-                  label: `${currency.code} — ${currency.name}`,
-                }))}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor={convertAmountId}>Local amount</label>
-              <input
-                id={convertAmountId}
-                type="text"
-                inputMode="decimal"
-                value={convertAmount}
-                onChange={(event) => setConvertAmount(event.target.value)}
-                placeholder="100000"
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor={convertDateId}>As-of date</label>
-              <input
-                id={convertDateId}
-                type="date"
-                value={convertAsOf}
-                onChange={(event) => setConvertAsOf(event.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="form-actions">
-            <button type="submit" className="primary-button inline-button" disabled={converting}>
-              {converting ? "Converting..." : "Convert to USD"}
-            </button>
-          </div>
-        </form>
-
-        {convertError ? (
-          <div role="alert" className="form-alert" style={{ marginTop: "16px", marginBottom: 0 }}>
-            {convertError}
-          </div>
-        ) : null}
-
-        {convertResult ? (
-          <div
-            role="status"
-            style={{ marginTop: "16px", marginBottom: 0 }}
-            className={convertResult.result.conversionAvailable ? "form-success" : "form-alert"}
-          >
-            {convertResult.result.conversionAvailable
-              ? `${convertResult.result.usdAmount} USD (from ${convertResult.amount} ${convertResult.currencyCode} at rate ${convertResult.result.appliedFxRate} effective ${convertResult.result.effectiveDate})`
-              : `USD conversion is unavailable for ${convertResult.currencyCode} as of ${convertResult.asOf} because no effective FX rate exists on or before that date.`}
-          </div>
-        ) : null}
-      </section>
     </WorkspaceLayout>
   );
 }

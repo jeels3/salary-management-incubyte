@@ -26,7 +26,7 @@ test("manage salary components end-to-end: protect, create, validate rules, filt
 
   await page.getByRole("link", { name: "Components", exact: true }).click();
   await expect(page).toHaveURL(/\/salary-components$/);
-  await expect(page.getByRole("heading", { name: "Salary components" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Salary components directory" })).toBeVisible();
 
   const hraCode = `HRA_${suffix}`;
   const pfCode = `PF_${suffix}`;

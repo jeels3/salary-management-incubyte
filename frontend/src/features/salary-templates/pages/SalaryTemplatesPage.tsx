@@ -103,27 +103,6 @@ export function SalaryTemplatesPage({
 
   return (
     <WorkspaceLayout>
-      <div className="page-header-row">
-        <div>
-          <span className="section-tag"><span className="tag-line" />COMPENSATION BUNDLES</span>
-          <h1>Salary templates</h1>
-          <p className="workspace-description">
-            Build reusable currency-scoped salary packages and preview monthly totals.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="primary-button inline-button"
-          onClick={() => {
-            setStatusMessage("");
-            setEditingTemplate(null);
-            setFormOpen(true);
-          }}
-        >
-          Add template
-        </button>
-      </div>
-
       {statusMessage && <div className="form-success" role="status">{statusMessage}</div>}
       {loadError && <div className="form-alert" role="alert">{loadError}</div>}
 
@@ -214,12 +193,25 @@ export function SalaryTemplatesPage({
       </section>
 
       <section className="panel-card" aria-label="Salary templates directory">
-        <div className="directory-summary">
-          <span>
-            {loading
-              ? "Loading salary templates…"
-              : `${templates.length} template${templates.length === 1 ? "" : "s"}`}
-          </span>
+        <div className="panel-header" style={{ marginBottom: "12px" }}>
+          <div className="directory-summary" style={{ margin: 0 }}>
+            <span>
+              {loading
+                ? "Loading salary templates…"
+                : `${templates.length} template${templates.length === 1 ? "" : "s"}`}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="primary-button inline-button compact-action-button"
+            onClick={() => {
+              setStatusMessage("");
+              setEditingTemplate(null);
+              setFormOpen(true);
+            }}
+          >
+            Add template
+          </button>
         </div>
 
         {!loading && templates.length === 0 ? (

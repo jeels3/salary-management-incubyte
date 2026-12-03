@@ -28,6 +28,12 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
 }
 
 body {
@@ -854,6 +860,15 @@ a:hover {
   margin-bottom: 0;
 }
 
+.compact-page-header {
+  margin-bottom: 14px;
+}
+
+.compact-page-header h1 {
+  font-size: clamp(1.35rem, 1.8vw, 1.65rem);
+  margin: 0 0 2px;
+}
+
 .session-banner {
   display: flex;
   flex-wrap: wrap;
@@ -1032,22 +1047,107 @@ a:hover {
 }
 
 .filter-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 12px 14px;
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: flex-end;
 }
 
 .filter-grid .field {
+  flex: 1 1 115px;
+  min-width: 0;
   margin-bottom: 0;
+}
+
+.filter-grid .field label {
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.filter-grid .field input,
+.filter-grid .select-trigger {
+  height: 36px;
+  min-height: 36px;
+  font-size: 0.84375rem;
+  padding-left: 10px;
+  padding-right: 10px;
 }
 
 .filter-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
   margin-bottom: 0;
+}
+
+.filter-actions .primary-button,
+.filter-actions .secondary-button {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 0.84375rem;
+}
+
+.analytics-filter-card {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.analytics-filter-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.analytics-filter-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.analytics-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compact-action-button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 0.8125rem;
+  border-radius: var(--radius-sm);
+}
+
+.analytics-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+
+.analytics-filter-grid .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.analytics-filter-grid .field label {
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+}
+
+.analytics-filter-grid .field input,
+.analytics-filter-grid .select-trigger {
+  height: 36px;
+  min-height: 36px;
+  font-size: 0.875rem;
 }
 
 .form-actions {
@@ -1133,13 +1233,46 @@ a:hover {
   position: sticky;
   top: 12px;
   z-index: 20;
+  padding: 14px 18px;
+  margin-bottom: 16px;
 }
 
-.analytics-records-scroll {
-  max-height: calc(100svh - 335px);
-  min-height: 320px;
-  overflow-y: auto;
-  padding-right: 4px;
+.payroll-generate-card {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.payroll-records-card {
+  padding: 18px 20px;
+}
+
+.payroll-generate-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.75fr) minmax(170px, 1.35fr) minmax(115px, 0.85fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.payroll-generate-row .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.payroll-generate-row .field label {
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+}
+
+.payroll-generate-row .field input,
+.payroll-generate-row .select-trigger {
+  height: 36px;
+  min-height: 36px;
+  font-size: 0.875rem;
+}
+
+.payroll-generate-row .primary-button {
+  min-height: 36px;
+  height: 36px;
 }
 
 .data-table {
@@ -1781,16 +1914,141 @@ a.table-link:hover {
   margin-bottom: 8px;
 }
 
+.fx-tester-card {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.fx-tester-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+}
+
+.fx-tester-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.fx-tester-helper {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.fx-tester-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.35fr) minmax(150px, 1fr) minmax(150px, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.fx-tester-row .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.fx-tester-row .field label {
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+}
+
+.fx-tester-row .field input,
+.fx-tester-row .select-trigger {
+  height: 36px;
+  min-height: 36px;
+  font-size: 0.875rem;
+}
+
+.fx-tester-row .primary-button {
+  min-height: 36px;
+  height: 36px;
+}
+
 .fx-top-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
-  margin-bottom: 20px;
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 16px;
 }
 
 .fx-top-grid > .panel-card {
   margin-bottom: 0;
+}
+
+.fx-directory-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px;
+}
+
+.fx-panel-helper {
+  margin: 0 0 12px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.fx-inline-form-block {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.fx-inline-form {
+  display: grid;
+  gap: 8px;
+  align-items: end;
+}
+
+.fx-currency-form {
+  grid-template-columns: minmax(68px, 0.72fr) minmax(105px, 1.25fr) minmax(105px, 1fr) auto;
+}
+
+.fx-rate-form {
+  grid-template-columns: minmax(115px, 1.25fr) minmax(88px, 0.85fr) minmax(120px, 1fr) auto;
+}
+
+.fx-inline-form .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.fx-inline-form .field label {
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fx-inline-form .field input,
+.fx-inline-form .select-trigger {
+  height: 36px;
+  min-height: 36px;
+  font-size: 0.84375rem;
+  padding-left: 9px;
+  padding-right: 9px;
+}
+
+.fx-inline-form .select-trigger {
+  padding-right: 8px;
+}
+
+.fx-inline-form .primary-button {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 0.84375rem;
+}
+
+.fx-table-scroll {
+  max-height: clamp(280px, calc(100svh - 385px), 520px);
+  min-height: 220px;
 }
 
 .breakdown-grid {
@@ -1956,6 +2214,13 @@ a.table-link:hover {
   }
 }
 
+@media (max-width: 1360px) and (min-width: 1201px) {
+  .fx-currency-form,
+  .fx-rate-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1100px) {
   .brand-panel {
     padding-left: 36px;
@@ -2024,7 +2289,7 @@ a.table-link:hover {
     position: static;
   }
   .table-scroll-records,
-  .analytics-records-scroll {
+  .fx-table-scroll {
     max-height: none;
     overflow-y: visible;
   }
@@ -2032,7 +2297,10 @@ a.table-link:hover {
   .detail-grid-compact {
     grid-template-columns: 1fr;
   }
-  .profile-form-grid {
+  .profile-form-grid,
+  .analytics-filter-grid,
+  .fx-tester-row,
+  .payroll-generate-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -2107,8 +2375,16 @@ a.table-link:hover {
     grid-template-columns: 1fr;
     gap: 6px;
   }
-  .profile-form-grid {
+  .profile-form-grid,
+  .analytics-filter-grid,
+  .fx-tester-row,
+  .fx-currency-form,
+  .fx-rate-form,
+  .payroll-generate-row {
     grid-template-columns: 1fr;
+  }
+  .filter-grid .field {
+    flex: 1 1 100%;
   }
 }
 

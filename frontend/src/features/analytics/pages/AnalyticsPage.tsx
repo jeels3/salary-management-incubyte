@@ -157,23 +157,21 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
 
   return (
     <WorkspaceLayout>
-      <div className="page-header-row">
-        <div>
-          <span className="section-tag"><span className="tag-line" />COMPENSATION DASHBOARD</span>
-          <h1>Salary analytics</h1>
-          <p className="workspace-description">
-            Analyze USD-normalized compensation totals, averages, medians, trends, and breakdowns across finalized payroll snapshots.
-          </p>
-        </div>
-      </div>
-
-      <section className="panel-card filter-panel" aria-labelledby={filtersHeadingId}>
-        <div className="panel-header">
-          <h2 id={filtersHeadingId}>Analytics filters</h2>
-        </div>
-
+      <section className="panel-card analytics-filter-card" aria-labelledby={filtersHeadingId}>
         <form onSubmit={handleApplyFilters} noValidate>
-          <div className="filter-grid">
+          <div className="analytics-filter-header">
+            <h2 id={filtersHeadingId}>Analytics filters</h2>
+            <div className="analytics-filter-actions">
+              <button type="button" className="secondary-button compact-button" onClick={handleResetFilters}>
+                Reset
+              </button>
+              <button type="submit" className="primary-button inline-button compact-action-button">
+                Apply filters
+              </button>
+            </div>
+          </div>
+
+          <div className="analytics-filter-grid">
             <div className="field">
               <label htmlFor={metricId}>Reporting metric</label>
               <Select
@@ -289,15 +287,6 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
               />
             </div>
           </div>
-
-          <div className="form-actions">
-            <button type="submit" className="primary-button inline-button">
-              Apply filters
-            </button>
-            <button type="button" className="secondary-button inline-button" onClick={handleResetFilters}>
-              Reset
-            </button>
-          </div>
         </form>
 
         {loadError ? (
@@ -307,8 +296,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
         ) : null}
       </section>
 
-      <div className="analytics-records-scroll">
-        <section className="panel-card" aria-labelledby={summaryHeadingId}>
+      <section className="panel-card" aria-labelledby={summaryHeadingId}>
         <div className="panel-header">
           <h2 id={summaryHeadingId}>Compensation summary</h2>
         </div>
@@ -600,7 +588,6 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
           </section>
         </>
       ) : null}
-      </div>
     </WorkspaceLayout>
   );
 }

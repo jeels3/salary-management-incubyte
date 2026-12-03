@@ -126,7 +126,7 @@ test("view salary analytics end-to-end: protect, normalize mixed currencies to U
 
   await page.getByRole("link", { name: "Analytics", exact: true }).click();
   await expect(page).toHaveURL(/\/analytics$/);
-  await expect(page.getByRole("heading", { name: "Salary analytics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Analytics filters" })).toBeVisible();
 
   const filterSection = page.getByRole("region", { name: "Analytics filters" });
   await selectDropdownOption(page, filterSection, "Country", uniqueCountry);

@@ -103,26 +103,6 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
 
   return (
     <WorkspaceLayout>
-      <div className="page-header-row">
-        <div>
-          <span className="section-tag"><span className="tag-line" />PEOPLE DIRECTORY</span>
-          <h1>Employees</h1>
-          <p className="workspace-description">
-            Search, filter, and manage employee profiles and employment periods.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="primary-button inline-button"
-          onClick={() => {
-            setStatusMessage("");
-            setShowCreateForm(true);
-          }}
-        >
-          Add employee
-        </button>
-      </div>
-
       {statusMessage && <div className="form-success" role="status">{statusMessage}</div>}
       {loadError && <div className="form-alert" role="alert">{loadError}</div>}
 
@@ -243,8 +223,20 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
       </section>
 
       <section className="panel-card" aria-label="Employee directory">
-        <div className="directory-summary">
-          <span>{loading ? "Loading employees…" : `${pagination.total} employee${pagination.total === 1 ? "" : "s"}`}</span>
+        <div className="panel-header" style={{ marginBottom: "12px" }}>
+          <div className="directory-summary" style={{ margin: 0 }}>
+            <span>{loading ? "Loading employees…" : `${pagination.total} employee${pagination.total === 1 ? "" : "s"}`}</span>
+          </div>
+          <button
+            type="button"
+            className="primary-button inline-button compact-action-button"
+            onClick={() => {
+              setStatusMessage("");
+              setShowCreateForm(true);
+            }}
+          >
+            Add employee
+          </button>
         </div>
 
         {!loading && items.length === 0 ? (

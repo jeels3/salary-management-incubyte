@@ -25,7 +25,7 @@ test("manage employees end-to-end: protect, create, duplicate error, search/filt
 
   await page.getByRole("link", { name: "Employees" }).click();
   await expect(page).toHaveURL(/\/employees$/);
-  await expect(page.getByRole("heading", { name: "Employees" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Employee directory" })).toBeVisible();
 
   const code1 = `EMP-${suffix}-1`;
   const code2 = `EMP-${suffix}-2`;

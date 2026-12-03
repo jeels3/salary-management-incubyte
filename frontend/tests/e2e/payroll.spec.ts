@@ -82,7 +82,7 @@ test("manage monthly payroll end-to-end: protect, validate payday 1-28, prorate 
 
   await page.getByRole("link", { name: "Payroll", exact: true }).click();
   await expect(page).toHaveURL(/\/payroll$/);
-  await expect(page.getByRole("heading", { name: "Monthly payroll" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Generate payroll" })).toBeVisible();
 
   const generateSection = page.getByRole("region", { name: "Generate payroll" });
   await generateSection.getByLabel("Year").fill("2026");

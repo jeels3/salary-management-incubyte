@@ -32,7 +32,7 @@ test("manage currencies and FX rates end-to-end: protect, add currency, validate
 
   await page.getByRole("link", { name: "FX Rates", exact: true }).click();
   await expect(page).toHaveURL(/\/fx-rates$/);
-  await expect(page.getByRole("heading", { name: "Currencies and FX rates" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Supported currencies" })).toBeVisible();
 
   const currencySection = page.getByRole("region", { name: "Supported currencies" });
   await currencySection.getByLabel("Currency code").fill(customCurrency);

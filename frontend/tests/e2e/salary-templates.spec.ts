@@ -70,7 +70,7 @@ test("manage salary templates end-to-end: protect, build bundle, live FR-05 prev
 
   await page.getByRole("link", { name: "Templates", exact: true }).click();
   await expect(page).toHaveURL(/\/salary-templates$/);
-  await expect(page.getByRole("heading", { name: "Salary templates" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Salary templates directory" })).toBeVisible();
 
   const templateName = `Engineering ${suffix}`;
   await page.getByRole("button", { name: "Add template" }).click();

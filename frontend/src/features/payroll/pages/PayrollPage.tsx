@@ -249,26 +249,16 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
 
   return (
     <WorkspaceLayout>
-      <div className="page-header-row">
-        <div>
-          <span className="section-tag"><span className="tag-line" />PAYROLL OPERATIONS</span>
-          <h1>Monthly payroll</h1>
-          <p className="workspace-description">
-            Generate monthly salary drafts with calendar-day proration, review calculations, and lock finalized records.
+      <section className="panel-card payroll-generate-card" aria-labelledby={generateHeadingId}>
+        <div className="fx-tester-header">
+          <h2 id={generateHeadingId}>Generate payroll</h2>
+          <p className="fx-tester-helper">
+            Calendar-day proration for active employees; payday (1–28) is in the following month.
           </p>
         </div>
-      </div>
-
-      <section className="panel-card" aria-labelledby={generateHeadingId}>
-        <div className="panel-header">
-          <h2 id={generateHeadingId}>Generate payroll</h2>
-        </div>
-        <p className="panel-helper">
-          Generates or recalculates draft payroll for active employees using actual calendar-day proration. Payday (1–28) is scheduled in the following calendar month.
-        </p>
 
         <form onSubmit={handleGenerate} noValidate>
-          <div className="form-grid">
+          <div className="payroll-generate-row">
             <div className="field">
               <label htmlFor={genYearId}>Year</label>
               <input
@@ -303,28 +293,26 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
                 onChange={(event) => setPaydayDay(event.target.value)}
               />
             </div>
-          </div>
 
-          <div className="form-actions">
             <button type="submit" className="primary-button inline-button" disabled={generating}>
-              {generating ? "Generating payroll..." : "Generate payroll"}
+              {generating ? "Generating..." : "Generate payroll"}
             </button>
           </div>
         </form>
 
         {generateError ? (
-          <div role="alert" className="form-alert">
+          <div role="alert" className="form-alert" style={{ marginTop: "12px", marginBottom: 0 }}>
             {generateError}
           </div>
         ) : null}
         {generateStatus ? (
-          <div role="status" className="form-success">
+          <div role="status" className="form-success" style={{ marginTop: "12px", marginBottom: 0 }}>
             {generateStatus}
           </div>
         ) : null}
       </section>
 
-      <section className="panel-card" aria-labelledby={recordsHeadingId}>
+      <section className="panel-card payroll-records-card" aria-labelledby={recordsHeadingId}>
         <div className="panel-header">
           <h2 id={recordsHeadingId}>Payroll records</h2>
           {appliedFilters.periodYear &&
