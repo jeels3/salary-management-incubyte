@@ -279,6 +279,76 @@ export type ListUnpaidLeaveResult = z.infer<typeof listUnpaidLeaveResponseSchema
 export type UnpaidLeaveEntry = z.infer<typeof unpaidLeaveEntrySchema>;
 export type ListUnpaidLeaveEntriesResult = z.infer<typeof listUnpaidLeaveEntriesResponseSchema>["data"];
 
+export const salarySlipLineItemSchema = z.object({
+  id: z.string().uuid(),
+  componentCode: z.string(),
+  componentName: z.string(),
+  category: z.enum(["EARNING", "DEDUCTION", "EMPLOYER_CONTRIBUTION"]),
+  calculationType: z.enum(["FIXED", "PERCENTAGE"]),
+  percentageBasis: z.enum(["BASIC", "GROSS"]).nullable(),
+  isProratable: z.boolean(),
+  configuredValue: z.string(),
+  baseAmount: z.string(),
+  calculatedAmount: z.string(),
+  calculatedAmountUsd: z.string().nullable(),
+  sortOrder: z.number().int(),
+});
+
+export const salarySlipSchema = z.object({
+  payrollRecordId: z.string().uuid(),
+  slipNumber: z.string(),
+  periodYear: z.number().int(),
+  periodMonth: z.number().int(),
+  periodLabel: z.string(),
+  paydayDate: z.string(),
+  finalizedAt: z.string(),
+  generatedAt: z.string(),
+  employee: z.object({
+    id: z.string().uuid(),
+    employeeCode: z.string(),
+    fullName: z.string(),
+    country: z.string(),
+    department: z.string(),
+    jobTitle: z.string(),
+    employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT"]),
+  }),
+  attendance: z.object({
+    calendarDaysInMonth: z.number().int(),
+    eligibleDays: z.number().int(),
+    unpaidLeaveDays: z.string(),
+    paidDays: z.string(),
+  }),
+  currencyCode: z.string().length(3),
+  appliedFxRate: z.string().nullable(),
+  earnings: z.array(salarySlipLineItemSchema),
+  deductions: z.array(salarySlipLineItemSchema),
+  employerContributions: z.array(salarySlipLineItemSchema),
+  totals: z.object({
+    grossAmount: z.string(),
+    deductionsAmount: z.string(),
+    netAmount: z.string(),
+    employerContributionsAmount: z.string(),
+    ctcAmount: z.string(),
+    grossUsd: z.string().nullable(),
+    deductionsUsd: z.string().nullable(),
+    netUsd: z.string().nullable(),
+    employerContributionsUsd: z.string().nullable(),
+    ctcUsd: z.string().nullable(),
+  }),
+});
+
+export const salarySlipResponseSchema = z.object({
+  data: salarySlipSchema,
+});
+
+export const salarySlipLookupFormSchema = z.object({
+  periodYear: z.number().int("Enter a valid year.").min(2000, "Enter a year from 2000 onward.").max(2100, "Enter a valid year."),
+  periodMonth: z.number().int("Select a month.").min(1, "Select a month.").max(12, "Select a month."),
+});
+
+export type SalarySlipLineItem = z.infer<typeof salarySlipLineItemSchema>;
+export type SalarySlip = z.infer<typeof salarySlipSchema>;
+
 export function formatMoneyDisplay(value: string, decimals = 2): string {
   const trimmed = value.trim();
   const [whole, fraction = ""] = trimmed.split(".");

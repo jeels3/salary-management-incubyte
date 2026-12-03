@@ -297,6 +297,8 @@ export type PayrollErrorCode =
   | "INVALID_PAYROLL_PERIOD"
   | "INVALID_PAYDAY"
   | "PAYROLL_NOT_FOUND"
+  | "PAYROLL_NOT_FINALIZED"
+  | "SALARY_SLIP_NOT_FOUND"
   | "UNPAID_LEAVE_NOT_FOUND"
   | "EMPLOYEE_NOT_FOUND"
   | "EMPLOYEE_NOT_ELIGIBLE"
@@ -305,3 +307,66 @@ export type PayrollErrorCode =
   | "INVALID_CALCULATION"
   | "INVALID_UNPAID_LEAVE_DAYS"
   | "DEDUCTIONS_EXCEED_GROSS";
+
+export interface SalarySlipLineItem {
+  id: string;
+  componentCode: string;
+  componentName: string;
+  category: ComponentCategory;
+  calculationType: CalculationType;
+  percentageBasis: PercentageBasis | null;
+  isProratable: boolean;
+  configuredValue: string;
+  baseAmount: string;
+  calculatedAmount: string;
+  calculatedAmountUsd: string | null;
+  sortOrder: number;
+}
+
+export interface SalarySlip {
+  payrollRecordId: string;
+  slipNumber: string;
+  periodYear: number;
+  periodMonth: number;
+  periodLabel: string;
+  paydayDate: string;
+  finalizedAt: string;
+  generatedAt: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    country: string;
+    department: string;
+    jobTitle: string;
+    employmentType: EmploymentType;
+  };
+  attendance: {
+    calendarDaysInMonth: number;
+    eligibleDays: number;
+    unpaidLeaveDays: string;
+    paidDays: string;
+  };
+  currencyCode: string;
+  appliedFxRate: string | null;
+  earnings: SalarySlipLineItem[];
+  deductions: SalarySlipLineItem[];
+  employerContributions: SalarySlipLineItem[];
+  totals: {
+    grossAmount: string;
+    deductionsAmount: string;
+    netAmount: string;
+    employerContributionsAmount: string;
+    ctcAmount: string;
+    grossUsd: string | null;
+    deductionsUsd: string | null;
+    netUsd: string | null;
+    employerContributionsUsd: string | null;
+    ctcUsd: string | null;
+  };
+}
+
+export interface SalarySlipPdfDocument {
+  filename: string;
+  content: Buffer;
+}

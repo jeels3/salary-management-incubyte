@@ -12,6 +12,11 @@ import {
 } from "../domain/payroll-calendar.js";
 import { calculateMonthlyPayroll } from "../domain/payroll-calculator.js";
 import { PayrollError } from "../domain/payroll.errors.js";
+import {
+  buildSalarySlip,
+  buildSalarySlipFilename,
+  type SalarySlipPdfRenderer,
+} from "../domain/salary-slip.js";
 import type {
   PayrollEligibleEmployeeContext,
   PayrollRepository,
@@ -32,6 +37,8 @@ import type {
   PayrollRecord,
   PayrollRecordSummary,
   RecordUnpaidLeaveDatesInput,
+  SalarySlip,
+  SalarySlipPdfDocument,
   SkippedPayrollEmployee,
   UnpaidLeaveEntry,
   UnpaidLeaveRecord,
@@ -45,6 +52,7 @@ export class PayrollService {
   constructor(
     private readonly repository: PayrollRepository,
     private readonly now: () => Date = () => new Date(),
+    private readonly pdfRenderer?: SalarySlipPdfRenderer,
   ) {}
 
   async generate(input: GeneratePayrollInput): Promise<GeneratePayrollResult> {
@@ -275,6 +283,63 @@ export class PayrollService {
       throw new PayrollError("PAYROLL_NOT_FOUND", "Payroll record was not found");
     }
     return record;
+  }
+
+  async getSalarySlipByEmployeeAndPeriod(
+    employeeId: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<SalarySlip> {
+    getPeriodBounds(periodYear, periodMonth);
+    const record = await this.repository.findRecordByEmployeeAndPeriod(
+      employeeId,
+      periodYear,
+      periodMonth,
+    );
+    if (!record) {
+      const exists = await this.repository.employeeExists(employeeId);
+      if (!exists) {
+        throw new PayrollError("EMPLOYEE_NOT_FOUND", "Employee not found");
+      }
+      throw new PayrollError(
+        "SALARY_SLIP_NOT_FOUND",
+        "Employee was not paid for the selected month",
+      );
+    }
+    return buildSalarySlip(record, this.now());
+  }
+
+  async getSalarySlipByPayrollId(id: string): Promise<SalarySlip> {
+    const record = await this.repository.findById(id);
+    if (!record) {
+      throw new PayrollError("PAYROLL_NOT_FOUND", "Payroll record was not found");
+    }
+    return buildSalarySlip(record, this.now());
+  }
+
+  async generateSalarySlipPdfByEmployeeAndPeriod(
+    employeeId: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<SalarySlipPdfDocument> {
+    const slip = await this.getSalarySlipByEmployeeAndPeriod(employeeId, periodYear, periodMonth);
+    return this.renderSalarySlipPdf(slip);
+  }
+
+  async generateSalarySlipPdfByPayrollId(id: string): Promise<SalarySlipPdfDocument> {
+    const slip = await this.getSalarySlipByPayrollId(id);
+    return this.renderSalarySlipPdf(slip);
+  }
+
+  private async renderSalarySlipPdf(slip: SalarySlip): Promise<SalarySlipPdfDocument> {
+    if (!this.pdfRenderer) {
+      throw new Error("Salary slip PDF renderer is not configured");
+    }
+    const content = await this.pdfRenderer.render(slip);
+    return {
+      filename: buildSalarySlipFilename(slip),
+      content,
+    };
   }
 
   async listUnpaidLeaves(query: ListUnpaidLeaveQuery): Promise<ListUnpaidLeaveResult> {

@@ -8,6 +8,12 @@ export const employeeNextSalaryParamSchema = z.object({
   employeeId: z.string().uuid(),
 });
 
+export const employeeSalarySlipParamSchema = z.object({
+  employeeId: z.string().uuid(),
+  periodYear: z.coerce.number().int().min(2000).max(2100),
+  periodMonth: z.coerce.number().int().min(1).max(12),
+});
+
 export const generatePayrollBodySchema = z.object({
   periodYear: z.number().int().min(2000).max(2100),
   periodMonth: z.number().int().min(1).max(12),

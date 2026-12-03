@@ -656,7 +656,14 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
                                 Finalize
                               </button>
                             </>
-                          ) : null}
+                          ) : (
+                            <Link
+                              to={`/payroll/${record.id}/salary-slip`}
+                              className="secondary-button compact-button link-button"
+                            >
+                              Salary slip
+                            </Link>
+                          )}
                         </div>
                       </td>
                     </tr>

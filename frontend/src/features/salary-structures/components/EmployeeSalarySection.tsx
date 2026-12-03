@@ -11,11 +11,14 @@ import {
 import {
   formatMoneyDisplay,
   recordUnpaidLeaveDatesFormSchema,
+  salarySlipLookupFormSchema,
   type EmployeeNextSalary,
   type PayrollRecord,
   type PayrollRecordSummary,
+  type SalarySlip,
   type UnpaidLeaveEntry,
 } from "../../payroll/schemas/payroll.schemas";
+import { SalarySlipView } from "../../payroll/components/SalarySlipView";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
 import type {
   ComponentCategory,
@@ -48,7 +51,7 @@ interface EmployeeSalarySectionProps {
   onUnauthorized: () => void;
 }
 
-type HistoryTab = "revisions" | "payrolls" | "unpaidLeaves";
+type HistoryTab = "revisions" | "payrolls" | "unpaidLeaves" | "salarySlip";
 
 interface BreakdownRow {
   key: string;
@@ -327,6 +330,16 @@ export function EmployeeSalarySection({
   const [leaveError, setLeaveError] = useState("");
   const [leaveSuccess, setLeaveSuccess] = useState("");
 
+  const nowDate = new Date();
+  const defaultSlipYear = nowDate.getMonth() === 0 ? nowDate.getFullYear() - 1 : nowDate.getFullYear();
+  const defaultSlipMonth = nowDate.getMonth() === 0 ? 12 : nowDate.getMonth();
+  const [slipYearInput, setSlipYearInput] = useState(String(defaultSlipYear));
+  const [slipMonthInput, setSlipMonthInput] = useState(String(defaultSlipMonth));
+  const [salarySlip, setSalarySlip] = useState<SalarySlip | null>(null);
+  const [slipLoading, setSlipLoading] = useState(false);
+  const [slipDownloading, setSlipDownloading] = useState(false);
+  const [slipError, setSlipError] = useState("");
+
   const sectionHeadingId = useId();
   const previewHeadingId = useId();
   const applicableHeadingId = useId();
@@ -339,6 +352,8 @@ export function EmployeeSalarySection({
   const empLeaveEndId = useId();
   const empLeavePortionId = useId();
   const empLeaveReasonId = useId();
+  const slipYearId = useId();
+  const slipMonthId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -644,6 +659,62 @@ export function EmployeeSalarySection({
     }
   }
 
+  async function handleGenerateSalarySlip(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSlipError("");
+    const parsed = salarySlipLookupFormSchema.safeParse({
+      periodYear: Number(slipYearInput),
+      periodMonth: Number(slipMonthInput),
+    });
+    if (!parsed.success) {
+      setSlipError(parsed.error.issues[0]?.message ?? "Enter a valid year and month.");
+      setSalarySlip(null);
+      return;
+    }
+
+    setSlipLoading(true);
+    try {
+      const loaded = await payrollApi.getSalarySlip(
+        employee.id,
+        parsed.data.periodYear,
+        parsed.data.periodMonth,
+      );
+      setSalarySlip(loaded);
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setSalarySlip(null);
+      setSlipError(payrollErrorMessage(error));
+    } finally {
+      setSlipLoading(false);
+    }
+  }
+
+  async function handleDownloadEmployeeSlipPdf() {
+    if (!salarySlip) {
+      return;
+    }
+    setSlipError("");
+    setSlipDownloading(true);
+    try {
+      await payrollApi.downloadSalarySlipPdf(
+        employee.id,
+        salarySlip.periodYear,
+        salarySlip.periodMonth,
+      );
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setSlipError(payrollErrorMessage(error));
+    } finally {
+      setSlipDownloading(false);
+    }
+  }
+
   async function handleSaveUnpaidLeave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLeaveError("");
@@ -926,6 +997,15 @@ export function EmployeeSalarySection({
         >
           Unpaid leave ({unpaidLeaves.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "salarySlip"}
+          className={`section-tab-button${activeTab === "salarySlip" ? " active" : ""}`}
+          onClick={() => setActiveTab("salarySlip")}
+        >
+          Salary slip
+        </button>
       </div>
 
       {loading ? (
@@ -1077,6 +1157,14 @@ export function EmployeeSalarySection({
                         >
                           Open
                         </Link>
+                        {record.status === "FINALIZED" ? (
+                          <Link
+                            to={`/payroll/${record.id}/salary-slip`}
+                            className="secondary-button compact-button link-button"
+                          >
+                            Salary slip
+                          </Link>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -1085,7 +1173,7 @@ export function EmployeeSalarySection({
             </table>
           </div>
         )
-      ) : (
+      ) : activeTab === "unpaidLeaves" ? (
         <div className="preview-panel" style={{ marginTop: 0, marginBottom: 0 }}>
           <div className="panel-header" style={{ marginBottom: "8px" }}>
             <h3 style={{ margin: 0 }}>Unpaid leave dates</h3>
@@ -1205,6 +1293,61 @@ export function EmployeeSalarySection({
             </div>
           )}
         </div>
+      ) : (
+        <section className="preview-panel" aria-label="Monthly salary slip" style={{ marginTop: 0, marginBottom: 0 }}>
+          <div className="panel-header" style={{ marginBottom: "8px" }}>
+            <h3 style={{ margin: 0 }}>Monthly salary slip</h3>
+            <span className="cell-subtext" style={{ margin: 0 }}>
+              Available for months with a finalized payroll payment
+            </span>
+          </div>
+
+          <form onSubmit={handleGenerateSalarySlip} className="draft-toolbar" noValidate>
+            <div className="field">
+              <label htmlFor={slipYearId}>Year</label>
+              <input
+                id={slipYearId}
+                type="text"
+                inputMode="numeric"
+                value={slipYearInput}
+                onChange={(event) => setSlipYearInput(event.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={slipMonthId}>Month</label>
+              <Select
+                id={slipMonthId}
+                value={slipMonthInput}
+                onChange={(nextValue) => setSlipMonthInput(nextValue)}
+                options={monthNames.map((label, index) => ({
+                  value: String(index + 1),
+                  label: `${String(index + 1).padStart(2, "0")} — ${label}`,
+                }))}
+              />
+            </div>
+
+            <button type="submit" className="primary-button inline-button" disabled={slipLoading}>
+              {slipLoading ? "Generating..." : "Generate salary slip"}
+            </button>
+          </form>
+
+          {slipError ? (
+            <div role="alert" className="form-alert" style={{ marginTop: "10px", marginBottom: 0 }}>
+              {slipError}
+            </div>
+          ) : null}
+
+          {salarySlip ? (
+            <div style={{ marginTop: "14px" }}>
+              <SalarySlipView
+                slip={salarySlip}
+                downloading={slipDownloading}
+                onDownloadPdf={() => void handleDownloadEmployeeSlipPdf()}
+              />
+            </div>
+          ) : null}
+        </section>
       )}
 
       {detailModal && (

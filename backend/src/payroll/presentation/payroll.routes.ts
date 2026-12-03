@@ -1,8 +1,10 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { PayrollService } from "../application/payroll.service.js";
+import type { SalarySlipPdfDocument } from "../domain/payroll.types.js";
 import {
   bulkFinalizePayrollBodySchema,
   employeeNextSalaryParamSchema,
+  employeeSalarySlipParamSchema,
   generatePayrollBodySchema,
   listPayrollQuerySchema,
   listUnpaidLeaveQuerySchema,
@@ -13,11 +15,36 @@ import {
   updatePayrollDraftBodySchema,
 } from "./payroll.schemas.js";
 
+function sendSalarySlipPdf(reply: FastifyReply, document: SalarySlipPdfDocument) {
+  return reply
+    .status(200)
+    .header("Content-Type", "application/pdf")
+    .header("Content-Disposition", `attachment; filename="${document.filename}"`)
+    .header("Cache-Control", "no-store")
+    .send(document.content);
+}
+
 export function registerPayrollRoutes(app: FastifyInstance, payroll: PayrollService) {
   app.get("/employees/:employeeId/next-salary", async (request, reply) => {
     const { employeeId } = employeeNextSalaryParamSchema.parse(request.params);
     const nextSalary = await payroll.getNextSalary(employeeId);
     return reply.status(200).send({ data: nextSalary });
+  });
+
+  app.get("/employees/:employeeId/salary-slips/:periodYear/:periodMonth", async (request, reply) => {
+    const { employeeId, periodYear, periodMonth } = employeeSalarySlipParamSchema.parse(request.params);
+    const slip = await payroll.getSalarySlipByEmployeeAndPeriod(employeeId, periodYear, periodMonth);
+    return reply.status(200).send({ data: slip });
+  });
+
+  app.get("/employees/:employeeId/salary-slips/:periodYear/:periodMonth/pdf", async (request, reply) => {
+    const { employeeId, periodYear, periodMonth } = employeeSalarySlipParamSchema.parse(request.params);
+    const document = await payroll.generateSalarySlipPdfByEmployeeAndPeriod(
+      employeeId,
+      periodYear,
+      periodMonth,
+    );
+    return sendSalarySlipPdf(reply, document);
   });
 
   app.get("/payroll", async (request, reply) => {
@@ -30,6 +57,18 @@ export function registerPayrollRoutes(app: FastifyInstance, payroll: PayrollServ
     const { id } = payrollIdParamSchema.parse(request.params);
     const record = await payroll.getById(id);
     return reply.status(200).send({ data: record });
+  });
+
+  app.get("/payroll/:id/salary-slip", async (request, reply) => {
+    const { id } = payrollIdParamSchema.parse(request.params);
+    const slip = await payroll.getSalarySlipByPayrollId(id);
+    return reply.status(200).send({ data: slip });
+  });
+
+  app.get("/payroll/:id/salary-slip.pdf", async (request, reply) => {
+    const { id } = payrollIdParamSchema.parse(request.params);
+    const document = await payroll.generateSalarySlipPdfByPayrollId(id);
+    return sendSalarySlipPdf(reply, document);
   });
 
   app.post("/payroll/generate", async (request, reply) => {

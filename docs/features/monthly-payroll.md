@@ -1,5 +1,26 @@
 # FR-06: Monthly Payroll and Proration
 
+## Monthly salary slip generation and PDF export, 2026-12-03
+
+Implements employee monthly salary slip viewing and PDF export on top of `FR-06` (`BR-42`–`BR-54`, `BR-64`, `BR-66`, `BR-70`–`BR-74`):
+
+- **Paid-month rule (no schema change)**: Derives `SalarySlip` on demand from existing immutable `PayrollRecord` + `PayrollRecordComponent` snapshots (`status === "FINALIZED"`). Draft records return `409 PAYROLL_NOT_FINALIZED`, missing employee-month payroll records return `404 SALARY_SLIP_NOT_FOUND`, and unknown employees return `404 EMPLOYEE_NOT_FOUND`.
+- **Backend (`backend/src/payroll/`)**:
+  - Domain mapper & PDF interface in [salary-slip.ts](../../backend/src/payroll/domain/salary-slip.ts), DTO & error codes in [payroll.types.ts](../../backend/src/payroll/domain/payroll.types.ts), and `employeeExists` repository check in [payroll.repository.ts](../../backend/src/payroll/domain/payroll.repository.ts) / [prisma-payroll.repository.ts](../../backend/src/payroll/infrastructure/prisma-payroll.repository.ts).
+  - Server-side A4 PDF generator (`PdfkitSalarySlipRenderer` via `pdfkit`) in [pdfkit-salary-slip-renderer.ts](../../backend/src/payroll/infrastructure/pdfkit-salary-slip-renderer.ts), wired in [payroll.ts](../../backend/src/payroll/payroll.ts).
+  - Protected endpoints in [payroll.routes.ts](../../backend/src/payroll/presentation/payroll.routes.ts) and [openapi.json](../../backend/openapi.json):
+    - `GET /employees/:employeeId/salary-slips/:periodYear/:periodMonth`
+    - `GET /employees/:employeeId/salary-slips/:periodYear/:periodMonth/pdf`
+    - `GET /payroll/:id/salary-slip`
+    - `GET /payroll/:id/salary-slip.pdf`
+- **Frontend (`frontend/src/`)**:
+  - `SalarySlipView` ([SalarySlipView.tsx](../../frontend/src/features/payroll/components/SalarySlipView.tsx)) and dedicated route `/payroll/:id/salary-slip` ([SalarySlipPage.tsx](../../frontend/src/features/payroll/pages/SalarySlipPage.tsx)).
+  - Employee-month lookup tab (`Salary slip`) and finalized payroll row actions in [EmployeeSalarySection.tsx](../../frontend/src/features/salary-structures/components/EmployeeSalarySection.tsx), plus **View salary slip** / **Download PDF** actions on finalized records in [PayrollDetailPage.tsx](../../frontend/src/features/payroll/pages/PayrollDetailPage.tsx) and [PayrollPage.tsx](../../frontend/src/features/payroll/pages/PayrollPage.tsx).
+  - Typed JSON client and authenticated Blob PDF download helper in [payroll-api.ts](../../frontend/src/features/payroll/api/payroll-api.ts).
+- **Verification on 2026-12-03**:
+  - Backend: `npm test` (`27` files, `116` passed including `tests/payroll/salary-slip.test.ts` and `tests/payroll/salary-slip-api.test.ts`), `npm run test:integration` against `acme_salary` (`10` files, `20` passed including snapshot-preservation and PDF checks in `tests/integration/payroll.test.ts`), `npm run typecheck`, and `npm run build` passed.
+  - Frontend: `npm run typecheck`, `npm run lint`, `npm run build`, and Playwright `tests/e2e/salary-slip.spec.ts` (`2 passed` across `desktop` and `mobile`) passed. (When running the pre-existing `tests/e2e/payroll.spec.ts` against the 10,000-employee seeded `acme_salary` database, its un-targeted `Generate payroll` click exceeded Playwright's 5s status assertion timeout.)
+
 ## Unpaid leave day deduction, 2026-12-03
 
 Implements `PD-12`, `BR-70` through `BR-74`, and `AC-06.18` through `AC-06.24` on top of `FR-06`:
