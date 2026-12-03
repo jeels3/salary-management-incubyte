@@ -9,38 +9,68 @@ import type {
   SavePayrollRecordData,
   UpsertDraftResult,
 } from "../../src/payroll/domain/payroll.repository.js";
+import {
+  formatHalfDayUnits,
+  parseUnpaidLeaveHalfDayUnits,
+} from "../../src/payroll/domain/payroll-calendar.js";
 import type {
   BulkFinalizePayrollResult,
   ListPayrollQuery,
   ListPayrollResult,
+  ListUnpaidLeaveEntriesQuery,
+  ListUnpaidLeaveEntriesResult,
+  ListUnpaidLeaveQuery,
+  ListUnpaidLeaveResult,
   PayrollRecord,
   PayrollRecordSummary,
+  UnpaidLeaveEntry,
+  UnpaidLeaveRecord,
 } from "../../src/payroll/domain/payroll.types.js";
 
 export class InMemoryPayrollRepository implements PayrollRepository {
   readonly contexts: PayrollEligibleEmployeeContext[] = [];
   readonly rates = new Map<string, Array<{ id: string; effectiveDate: string; ratePerUsd: string }>>();
   readonly records: PayrollRecord[] = [];
+  readonly unpaidLeaves: UnpaidLeaveRecord[] = [];
+  readonly unpaidLeaveEntries: UnpaidLeaveEntry[] = [];
 
   async findEligibleContextsForPeriod(
-    _periodStart: string,
+    periodStart: string,
     _periodEnd: string,
     batch: PayrollContextBatch,
   ): Promise<PayrollEligibleEmployeeContext[]> {
+    const periodYear = Number(periodStart.slice(0, 4));
+    const periodMonth = Number(periodStart.slice(5, 7));
     return this.contexts
       .filter((context) => !batch.employeeIds || batch.employeeIds.includes(context.employee.id))
       .filter((context) => !batch.afterEmployeeId || context.employee.id > batch.afterEmployeeId)
       .slice()
       .sort((left, right) => left.employee.id.localeCompare(right.employee.id))
-      .slice(0, batch.limit);
+      .slice(0, batch.limit)
+      .map((context) => {
+        const leave = this.unpaidLeaves.find(
+          (item) =>
+            item.employeeId === context.employee.id &&
+            item.periodYear === periodYear &&
+            item.periodMonth === periodMonth,
+        );
+        return {
+          ...context,
+          unpaidLeaveDays: leave?.unpaidDays ?? context.unpaidLeaveDays ?? "0",
+        };
+      });
   }
 
   async findContextByEmployeeAndPeriod(
     employeeId: string,
-    _periodStart: string,
-    _periodEnd: string,
+    periodStart: string,
+    periodEnd: string,
   ): Promise<PayrollEligibleEmployeeContext | null> {
-    return this.contexts.find((context) => context.employee.id === employeeId) ?? null;
+    const contexts = await this.findEligibleContextsForPeriod(periodStart, periodEnd, {
+      employeeIds: [employeeId],
+      limit: 1,
+    });
+    return contexts[0] ?? null;
   }
 
   async findApplicableRatesByCurrency(
@@ -145,6 +175,18 @@ export class InMemoryPayrollRepository implements PayrollRepository {
     return this.records.find((r) => r.id === id) ?? null;
   }
 
+  async findRecordByEmployeeAndPeriod(
+    employeeId: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<PayrollRecord | null> {
+    return (
+      this.records.find(
+        (r) => r.employeeId === employeeId && r.periodYear === periodYear && r.periodMonth === periodMonth,
+      ) ?? null
+    );
+  }
+
   async findEmployeeScheduleContext(employeeId: string): Promise<EmployeePayrollScheduleContext | null> {
     const context = this.contexts.find((item) => item.employee.id === employeeId);
     if (!context) {
@@ -213,6 +255,213 @@ export class InMemoryPayrollRepository implements PayrollRepository {
       alreadyFinalizedCount,
       records: matching.map((r) => this.toSummary(r)),
     };
+  }
+
+  async upsertUnpaidLeave(data: {
+    employeeId: string;
+    periodYear: number;
+    periodMonth: number;
+    unpaidDays: string;
+    reason: string | null;
+  }): Promise<UnpaidLeaveRecord> {
+    const context = this.contexts.find((item) => item.employee.id === data.employeeId);
+    const nowIso = new Date().toISOString();
+    const existing = this.unpaidLeaves.find(
+      (item) =>
+        item.employeeId === data.employeeId &&
+        item.periodYear === data.periodYear &&
+        item.periodMonth === data.periodMonth,
+    );
+    if (existing) {
+      existing.unpaidDays = data.unpaidDays;
+      existing.reason = data.reason;
+      existing.updatedAt = nowIso;
+      return existing;
+    }
+    const created: UnpaidLeaveRecord = {
+      id: randomUUID(),
+      employeeId: data.employeeId,
+      employeeCode: context?.employee.employeeCode ?? "",
+      employeeName: context?.employee.fullName ?? "",
+      periodYear: data.periodYear,
+      periodMonth: data.periodMonth,
+      unpaidDays: data.unpaidDays,
+      reason: data.reason,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.unpaidLeaves.push(created);
+    return created;
+  }
+
+  async deleteUnpaidLeave(employeeId: string, periodYear: number, periodMonth: number): Promise<boolean> {
+    const index = this.unpaidLeaves.findIndex(
+      (item) =>
+        item.employeeId === employeeId &&
+        item.periodYear === periodYear &&
+        item.periodMonth === periodMonth,
+    );
+    if (index === -1) {
+      return false;
+    }
+    this.unpaidLeaves.splice(index, 1);
+    return true;
+  }
+
+  async listUnpaidLeaves(query: ListUnpaidLeaveQuery): Promise<ListUnpaidLeaveResult> {
+    let filtered = this.unpaidLeaves.slice();
+    if (query.periodYear !== undefined) {
+      filtered = filtered.filter((item) => item.periodYear === query.periodYear);
+    }
+    if (query.periodMonth !== undefined) {
+      filtered = filtered.filter((item) => item.periodMonth === query.periodMonth);
+    }
+    if (query.employeeId !== undefined) {
+      filtered = filtered.filter((item) => item.employeeId === query.employeeId);
+    }
+    if (query.search) {
+      const q = query.search.toLowerCase();
+      filtered = filtered.filter(
+        (item) =>
+          item.employeeName.toLowerCase().includes(q) ||
+          item.employeeCode.toLowerCase().includes(q),
+      );
+    }
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const start = (page - 1) * pageSize;
+    return {
+      items: filtered.slice(start, start + pageSize),
+      total: filtered.length,
+      page,
+      pageSize,
+    };
+  }
+
+  async upsertUnpaidLeaveEntriesAndSyncMonths(data: {
+    employeeId: string;
+    entries: Array<{
+      leaveDate: string;
+      periodYear: number;
+      periodMonth: number;
+      leavePortion: string;
+      reason: string | null;
+    }>;
+  }): Promise<UnpaidLeaveEntry[]> {
+    const context = this.contexts.find((item) => item.employee.id === data.employeeId);
+    const nowIso = new Date().toISOString();
+    const saved: UnpaidLeaveEntry[] = [];
+    const affectedMonths = new Map<string, { periodYear: number; periodMonth: number }>();
+
+    for (const entry of data.entries) {
+      affectedMonths.set(`${entry.periodYear}-${entry.periodMonth}`, {
+        periodYear: entry.periodYear,
+        periodMonth: entry.periodMonth,
+      });
+      const existing = this.unpaidLeaveEntries.find(
+        (item) => item.employeeId === data.employeeId && item.leaveDate === entry.leaveDate,
+      );
+      if (existing) {
+        existing.leavePortion = entry.leavePortion;
+        existing.reason = entry.reason;
+        existing.updatedAt = nowIso;
+        saved.push(existing);
+      } else {
+        const created: UnpaidLeaveEntry = {
+          id: randomUUID(),
+          employeeId: data.employeeId,
+          employeeCode: context?.employee.employeeCode ?? "",
+          employeeName: context?.employee.fullName ?? "",
+          leaveDate: entry.leaveDate,
+          periodYear: entry.periodYear,
+          periodMonth: entry.periodMonth,
+          leavePortion: entry.leavePortion,
+          reason: entry.reason,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.unpaidLeaveEntries.push(created);
+        saved.push(created);
+      }
+    }
+
+    for (const month of affectedMonths.values()) {
+      await this.syncMonthSummary(data.employeeId, month.periodYear, month.periodMonth);
+    }
+    return saved;
+  }
+
+  async deleteUnpaidLeaveEntryAndSyncMonth(
+    employeeId: string,
+    leaveDate: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<boolean> {
+    const index = this.unpaidLeaveEntries.findIndex(
+      (item) => item.employeeId === employeeId && item.leaveDate === leaveDate,
+    );
+    if (index === -1) {
+      return false;
+    }
+    this.unpaidLeaveEntries.splice(index, 1);
+    await this.syncMonthSummary(employeeId, periodYear, periodMonth);
+    return true;
+  }
+
+  async listUnpaidLeaveEntries(query: ListUnpaidLeaveEntriesQuery): Promise<ListUnpaidLeaveEntriesResult> {
+    let filtered = this.unpaidLeaveEntries.slice();
+    if (query.periodYear !== undefined) {
+      filtered = filtered.filter((item) => item.periodYear === query.periodYear);
+    }
+    if (query.periodMonth !== undefined) {
+      filtered = filtered.filter((item) => item.periodMonth === query.periodMonth);
+    }
+    if (query.employeeId !== undefined) {
+      filtered = filtered.filter((item) => item.employeeId === query.employeeId);
+    }
+    if (query.search) {
+      const q = query.search.toLowerCase();
+      filtered = filtered.filter(
+        (item) =>
+          item.employeeName.toLowerCase().includes(q) ||
+          item.employeeCode.toLowerCase().includes(q),
+      );
+    }
+    filtered.sort((left, right) => left.leaveDate.localeCompare(right.leaveDate));
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const start = (page - 1) * pageSize;
+    return {
+      items: filtered.slice(start, start + pageSize),
+      total: filtered.length,
+      page,
+      pageSize,
+    };
+  }
+
+  private async syncMonthSummary(employeeId: string, periodYear: number, periodMonth: number) {
+    const monthEntries = this.unpaidLeaveEntries.filter(
+      (item) =>
+        item.employeeId === employeeId &&
+        item.periodYear === periodYear &&
+        item.periodMonth === periodMonth,
+    );
+    const totalUnits = monthEntries.reduce(
+      (sum, entry) => sum + parseUnpaidLeaveHalfDayUnits(entry.leavePortion),
+      0n,
+    );
+    if (totalUnits === 0n) {
+      await this.deleteUnpaidLeave(employeeId, periodYear, periodMonth);
+      return;
+    }
+    const latestReason = monthEntries[monthEntries.length - 1]?.reason ?? null;
+    await this.upsertUnpaidLeave({
+      employeeId,
+      periodYear,
+      periodMonth,
+      unpaidDays: formatHalfDayUnits(totalUnits),
+      reason: latestReason,
+    });
   }
 
   private toSummary(record: PayrollRecord): PayrollRecordSummary {

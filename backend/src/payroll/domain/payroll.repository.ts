@@ -4,9 +4,15 @@ import type {
   CalculatedPayrollComponent,
   ListPayrollQuery,
   ListPayrollResult,
+  ListUnpaidLeaveEntriesQuery,
+  ListUnpaidLeaveEntriesResult,
+  ListUnpaidLeaveQuery,
+  ListUnpaidLeaveResult,
   PayrollComponentInput,
   PayrollRecord,
   PayrollRecordSummary,
+  UnpaidLeaveEntry,
+  UnpaidLeaveRecord,
 } from "./payroll.types.js";
 
 export interface EmployeePayrollScheduleContext {
@@ -41,6 +47,7 @@ export interface PayrollEligibleEmployeeContext {
     currencyPrecision: number;
     components: PayrollComponentInput[];
   } | null;
+  unpaidLeaveDays?: string;
 }
 
 export interface SavePayrollRecordData {
@@ -59,6 +66,8 @@ export interface SavePayrollRecordData {
   jobTitleSnapshot: string;
   employmentTypeSnapshot: EmploymentType;
   eligibleDays: number;
+  unpaidLeaveDays: string;
+  paidDays: string;
   calendarDaysInMonth: number;
   currencyCode: string;
   appliedFxRate: string | null;
@@ -109,6 +118,11 @@ export interface PayrollRepository {
   upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
   list(query: ListPayrollQuery): Promise<ListPayrollResult>;
   findById(id: string): Promise<PayrollRecord | null>;
+  findRecordByEmployeeAndPeriod(
+    employeeId: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<PayrollRecord | null>;
   findEmployeeScheduleContext(employeeId: string): Promise<EmployeePayrollScheduleContext | null>;
   updateDraftPayday(id: string, paydayDay: number, paydayDate: string): Promise<PayrollRecord | null>;
   finalizeById(id: string, finalizedAt: Date): Promise<FinalizePayrollResult>;
@@ -118,4 +132,30 @@ export interface PayrollRepository {
     finalizedAt: Date,
     employeeIds?: string[],
   ): Promise<BulkFinalizePayrollResult>;
+  upsertUnpaidLeave(data: {
+    employeeId: string;
+    periodYear: number;
+    periodMonth: number;
+    unpaidDays: string;
+    reason: string | null;
+  }): Promise<UnpaidLeaveRecord>;
+  deleteUnpaidLeave(employeeId: string, periodYear: number, periodMonth: number): Promise<boolean>;
+  listUnpaidLeaves(query: ListUnpaidLeaveQuery): Promise<ListUnpaidLeaveResult>;
+  upsertUnpaidLeaveEntriesAndSyncMonths(data: {
+    employeeId: string;
+    entries: Array<{
+      leaveDate: string;
+      periodYear: number;
+      periodMonth: number;
+      leavePortion: string;
+      reason: string | null;
+    }>;
+  }): Promise<UnpaidLeaveEntry[]>;
+  deleteUnpaidLeaveEntryAndSyncMonth(
+    employeeId: string,
+    leaveDate: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<boolean>;
+  listUnpaidLeaveEntries(query: ListUnpaidLeaveEntriesQuery): Promise<ListUnpaidLeaveEntriesResult>;
 }

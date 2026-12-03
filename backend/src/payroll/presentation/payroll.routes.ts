@@ -5,7 +5,11 @@ import {
   employeeNextSalaryParamSchema,
   generatePayrollBodySchema,
   listPayrollQuerySchema,
+  listUnpaidLeaveQuerySchema,
   payrollIdParamSchema,
+  recordUnpaidLeaveDatesBodySchema,
+  unpaidLeaveEmployeeParamSchema,
+  unpaidLeaveEntryParamSchema,
   updatePayrollDraftBodySchema,
 } from "./payroll.schemas.js";
 
@@ -57,5 +61,36 @@ export function registerPayrollRoutes(app: FastifyInstance, payroll: PayrollServ
     const { id } = payrollIdParamSchema.parse(request.params);
     const finalized = await payroll.finalizeById(id);
     return reply.status(200).send({ data: finalized });
+  });
+
+  app.get("/unpaid-leaves", async (request, reply) => {
+    const query = listUnpaidLeaveQuerySchema.parse(request.query);
+    const result = await payroll.listUnpaidLeaves(query);
+    return reply.status(200).send({ data: result });
+  });
+
+  app.get("/unpaid-leave-entries", async (request, reply) => {
+    const query = listUnpaidLeaveQuerySchema.parse(request.query);
+    const result = await payroll.listUnpaidLeaveEntries(query);
+    return reply.status(200).send({ data: result });
+  });
+
+  app.post("/employees/:employeeId/unpaid-leaves", async (request, reply) => {
+    const { employeeId } = unpaidLeaveEmployeeParamSchema.parse(request.params);
+    const body = recordUnpaidLeaveDatesBodySchema.parse(request.body);
+    const entries = await payroll.recordUnpaidLeaveDates({
+      employeeId,
+      startDate: body.startDate,
+      endDate: body.endDate,
+      leavePortion: body.leavePortion,
+      reason: body.reason ?? null,
+    });
+    return reply.status(200).send({ data: entries });
+  });
+
+  app.delete("/employees/:employeeId/unpaid-leave-entries/:leaveDate", async (request, reply) => {
+    const { employeeId, leaveDate } = unpaidLeaveEntryParamSchema.parse(request.params);
+    await payroll.deleteUnpaidLeaveEntry(employeeId, leaveDate);
+    return reply.status(200).send({ data: { deleted: true } });
   });
 }

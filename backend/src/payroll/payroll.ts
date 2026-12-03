@@ -11,6 +11,8 @@ export function createPayrollService(
     | "fxRate"
     | "payrollRecord"
     | "payrollRecordComponent"
+    | "unpaidLeaveRecord"
+    | "unpaidLeaveEntry"
   > & { $transaction?: PrismaClient["$transaction"] },
 ): PayrollService {
   return new PayrollService(new PrismaPayrollRepository(database));

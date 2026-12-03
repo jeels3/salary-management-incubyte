@@ -1,12 +1,15 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import { PayrollApiError, payrollErrorMessage, type PayrollApi } from "../api/payroll-api";
 import {
   formatMoneyDisplay,
   paydayUpdateFormSchema,
+  recordUnpaidLeaveDatesFormSchema,
   type PayrollRecord,
+  type UnpaidLeaveEntry,
 } from "../schemas/payroll.schemas";
 
 const categoryLabels: Record<string, string> = {
@@ -25,13 +28,22 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   const { id = "" } = useParams();
   const { session, expireSession } = useAuth();
   const [record, setRecord] = useState<PayrollRecord | null>(null);
+  const [leaveEntries, setLeaveEntries] = useState<UnpaidLeaveEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [paydayInput, setPaydayInput] = useState("5");
+  const [leaveStartDate, setLeaveStartDate] = useState("");
+  const [leaveEndDate, setLeaveEndDate] = useState("");
+  const [leavePortion, setLeavePortion] = useState<"1" | "0.5">("1");
+  const [unpaidReasonInput, setUnpaidReasonInput] = useState("");
   const [busy, setBusy] = useState(false);
 
   const paydayId = useId();
+  const leaveStartId = useId();
+  const leaveEndId = useId();
+  const leavePortionId = useId();
+  const unpaidReasonId = useId();
 
   useEffect(() => {
     if (!session || !id) {
@@ -39,12 +51,25 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     }
     let cancelled = false;
     api.getById(id).then(
-      (loaded) => {
+      async (loaded) => {
+        if (cancelled) {
+          return;
+        }
+        const entriesRes = await api.listUnpaidLeaveEntries({
+          employeeId: loaded.employeeId,
+          periodYear: loaded.periodYear,
+          periodMonth: loaded.periodMonth,
+          page: 1,
+          pageSize: 50,
+        });
         if (cancelled) {
           return;
         }
         setRecord(loaded);
+        setLeaveEntries(entriesRes.items);
         setPaydayInput(String(loaded.paydayDay));
+        const defaultDate = `${loaded.periodYear}-${String(loaded.periodMonth).padStart(2, "0")}-01`;
+        setLeaveStartDate((current) => current || defaultDate);
         setErrorMessage("");
         setLoading(false);
       },
@@ -137,6 +162,99 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     }
   }
 
+  async function refreshRecordAndLeave(payrollId: string, employeeId: string, periodYear: number, periodMonth: number) {
+    const [refreshed, entriesRes] = await Promise.all([
+      api.getById(payrollId),
+      api.listUnpaidLeaveEntries({
+        employeeId,
+        periodYear,
+        periodMonth,
+        page: 1,
+        pageSize: 50,
+      }),
+    ]);
+    setRecord(refreshed);
+    setLeaveEntries(entriesRes.items);
+    return refreshed;
+  }
+
+  async function handleAddLeaveDates(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !record || record.status === "FINALIZED") {
+      return;
+    }
+    setErrorMessage("");
+    setStatusMessage("");
+    const parsed = recordUnpaidLeaveDatesFormSchema.safeParse({
+      startDate: leaveStartDate,
+      endDate: leaveEndDate || undefined,
+      leavePortion,
+      reason: unpaidReasonInput,
+    });
+    if (!parsed.success) {
+      setErrorMessage(parsed.error.issues[0]?.message ?? "Enter valid leave dates.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.recordUnpaidLeaveDates({
+        employeeId: record.employeeId,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate || undefined,
+        leavePortion: parsed.data.leavePortion,
+        reason: parsed.data.reason || null,
+      });
+      const refreshed = await refreshRecordAndLeave(
+        record.id,
+        record.employeeId,
+        record.periodYear,
+        record.periodMonth,
+      );
+      setUnpaidReasonInput("");
+      setLeaveEndDate("");
+      setStatusMessage(
+        `Saved unpaid leave (${refreshed.unpaidLeaveDays} day(s) total, ${refreshed.paidDays} paid days) and recalculated draft.`,
+      );
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      setErrorMessage(payrollErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRemoveLeaveDate(leaveDate: string) {
+    if (!session || !record || record.status === "FINALIZED") {
+      return;
+    }
+    setErrorMessage("");
+    setStatusMessage("");
+    setBusy(true);
+    try {
+      await api.deleteUnpaidLeaveEntry(record.employeeId, leaveDate);
+      const refreshed = await refreshRecordAndLeave(
+        record.id,
+        record.employeeId,
+        record.periodYear,
+        record.periodMonth,
+      );
+      setStatusMessage(
+        `Removed leave date ${leaveDate} (${refreshed.unpaidLeaveDays} unpaid day(s), ${refreshed.paidDays} paid days).`,
+      );
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      setErrorMessage(payrollErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <WorkspaceLayout>
       <div className="back-row">
@@ -154,7 +272,10 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
           {record ? (
             <p className="workspace-description">
               {record.periodYear}-{String(record.periodMonth).padStart(2, "0")} • {record.countrySnapshot} •{" "}
-              {record.departmentSnapshot} • Eligible {record.eligibleDays} / {record.calendarDaysInMonth} days
+              {record.departmentSnapshot} • Paid {record.paidDays} / {record.calendarDaysInMonth} days
+              {record.unpaidLeaveDays !== "0"
+                ? ` (${record.unpaidLeaveDays} unpaid of ${record.eligibleDays} eligible)`
+                : ""}
             </p>
           ) : null}
         </div>
@@ -236,43 +357,140 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
             </div>
 
             {record.status === "DRAFT" ? (
-              <form onSubmit={handleUpdatePayday} className="draft-toolbar" noValidate>
-                <div className="field">
-                  <label htmlFor={paydayId}>Payday (1-28)</label>
-                  <input
-                    id={paydayId}
-                    type="text"
-                    inputMode="numeric"
-                    value={paydayInput}
-                    onChange={(event) => setPaydayInput(event.target.value)}
-                  />
-                </div>
-                <button type="submit" className="secondary-button inline-button" disabled={busy}>
-                  Update payday
-                </button>
-                <button
-                  type="button"
-                  className="secondary-button inline-button"
-                  disabled={busy}
-                  onClick={handleRecalculate}
-                >
-                  Recalculate draft
-                </button>
-                <button
-                  type="button"
-                  className="primary-button inline-button"
-                  disabled={busy}
-                  onClick={handleFinalize}
-                >
-                  Finalize record
-                </button>
-              </form>
+              <>
+                <form onSubmit={handleUpdatePayday} className="draft-toolbar" noValidate>
+                  <div className="field">
+                    <label htmlFor={paydayId}>Payday (1-28)</label>
+                    <input
+                      id={paydayId}
+                      type="text"
+                      inputMode="numeric"
+                      value={paydayInput}
+                      onChange={(event) => setPaydayInput(event.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="secondary-button inline-button" disabled={busy}>
+                    Update payday
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button inline-button"
+                    disabled={busy}
+                    onClick={handleRecalculate}
+                  >
+                    Recalculate draft
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-button inline-button"
+                    disabled={busy}
+                    onClick={handleFinalize}
+                  >
+                    Finalize record
+                  </button>
+                </form>
+
+                <form onSubmit={handleAddLeaveDates} className="draft-toolbar" noValidate>
+                  <div className="field">
+                    <label htmlFor={leaveStartId}>Leave date</label>
+                    <input
+                      id={leaveStartId}
+                      type="date"
+                      value={leaveStartDate}
+                      onChange={(event) => setLeaveStartDate(event.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={leaveEndId}>End date (optional)</label>
+                    <input
+                      id={leaveEndId}
+                      type="date"
+                      value={leaveEndDate}
+                      onChange={(event) => {
+                        const nextEnd = event.target.value;
+                        setLeaveEndDate(nextEnd);
+                        if (nextEnd && nextEnd !== leaveStartDate) {
+                          setLeavePortion("1");
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={leavePortionId}>Duration</label>
+                    <Select
+                      id={leavePortionId}
+                      value={leaveEndDate && leaveEndDate !== leaveStartDate ? "1" : leavePortion}
+                      disabled={Boolean(leaveEndDate && leaveEndDate !== leaveStartDate)}
+                      onChange={(next) => setLeavePortion(next as "1" | "0.5")}
+                      options={[
+                        { value: "1", label: "Full day (1)" },
+                        { value: "0.5", label: "Half day (0.5)" },
+                      ]}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={unpaidReasonId}>Reason (optional)</label>
+                    <input
+                      id={unpaidReasonId}
+                      type="text"
+                      maxLength={255}
+                      placeholder="Optional note"
+                      value={unpaidReasonInput}
+                      onChange={(event) => setUnpaidReasonInput(event.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="secondary-button inline-button" disabled={busy}>
+                    Add leave date
+                  </button>
+                </form>
+              </>
             ) : (
               <p className="directory-summary" style={{ marginBottom: 0 }}>
                 Finalized at {record.finalizedAt?.slice(0, 10) ?? ""}. Finalized payroll records are immutable.
               </p>
             )}
           </section>
+
+          {leaveEntries.length > 0 ? (
+            <section className="panel-card" aria-label="Unpaid leave dates">
+              <h2>Unpaid leave dates ({record.unpaidLeaveDays} day(s))</h2>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Leave date</th>
+                      <th>Duration</th>
+                      <th>Reason</th>
+                      {record.status === "DRAFT" ? <th>Actions</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leaveEntries.map((entry) => (
+                      <tr key={entry.id}>
+                        <td className="mono-cell">{entry.leaveDate}</td>
+                        <td className="mono-cell">
+                          {entry.leavePortion === "0.5" ? "Half day (0.5)" : "Full day (1)"}
+                        </td>
+                        <td>{entry.reason ?? "—"}</td>
+                        {record.status === "DRAFT" ? (
+                          <td className="nowrap-cell">
+                            <button
+                              type="button"
+                              className="secondary-button compact-button"
+                              disabled={busy}
+                              onClick={() => void handleRemoveLeaveDate(entry.leaveDate)}
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
 
           <section className="panel-card" aria-label="Component breakdown">
             <h2>Component breakdown</h2>

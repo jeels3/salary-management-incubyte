@@ -24,6 +24,7 @@ export interface PayrollCalculationInput {
   currencyCode: string;
   currencyPrecision: number;
   eligibleDays: number;
+  unpaidLeaveDays?: string;
   calendarDaysInMonth: number;
   components: PayrollComponentInput[];
   applicableFxRate: {
@@ -48,6 +49,8 @@ export interface CalculatedPayrollComponent {
 
 export interface PayrollCalculationResult {
   eligibleDays: number;
+  unpaidLeaveDays: string;
+  paidDays: string;
   calendarDaysInMonth: number;
   currencyCode: string;
   fxRateId: string | null;
@@ -87,6 +90,8 @@ export interface PayrollRecordSummary {
   jobTitleSnapshot: string;
   employmentTypeSnapshot: EmploymentType;
   eligibleDays: number;
+  unpaidLeaveDays: string;
+  paidDays: string;
   calendarDaysInMonth: number;
   currencyCode: string;
   appliedFxRate: string | null;
@@ -120,7 +125,12 @@ export interface GeneratePayrollInput {
 export interface SkippedPayrollEmployee {
   employeeId: string;
   employeeCode: string;
-  reason: "ALREADY_FINALIZED" | "NO_ELIGIBLE_DAYS" | "NO_ACTIVE_SALARY_STRUCTURE" | "DEDUCTIONS_EXCEED_GROSS";
+  reason:
+    | "ALREADY_FINALIZED"
+    | "NO_ELIGIBLE_DAYS"
+    | "NO_ACTIVE_SALARY_STRUCTURE"
+    | "DEDUCTIONS_EXCEED_GROSS"
+    | "INVALID_UNPAID_LEAVE_DAYS";
 }
 
 export interface GeneratePayrollResult {
@@ -175,7 +185,8 @@ export type NextSalaryUnavailableReason =
   | "INACTIVE_EMPLOYEE"
   | "NO_ACTIVE_SALARY_STRUCTURE"
   | "NOT_ELIGIBLE"
-  | "DEDUCTIONS_EXCEED_GROSS";
+  | "DEDUCTIONS_EXCEED_GROSS"
+  | "INVALID_UNPAID_LEAVE_DAYS";
 
 export interface EmployeeNextSalary {
   availability: NextSalaryAvailability;
@@ -188,6 +199,8 @@ export interface EmployeeNextSalary {
   paydayWindowStart: string | null;
   paydayWindowEnd: string | null;
   eligibleDays: number | null;
+  unpaidLeaveDays: string | null;
+  paidDays: string | null;
   calendarDaysInMonth: number | null;
   currencyCode: string | null;
   appliedFxRate: string | null;
@@ -205,13 +218,90 @@ export interface EmployeeNextSalary {
   reason: NextSalaryUnavailableReason | null;
 }
 
+export interface UnpaidLeaveRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  periodYear: number;
+  periodMonth: number;
+  unpaidDays: string;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnpaidLeaveEntry {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  leaveDate: string;
+  periodYear: number;
+  periodMonth: number;
+  leavePortion: string;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecordUnpaidLeaveDatesInput {
+  employeeId: string;
+  startDate: string;
+  endDate?: string;
+  leavePortion?: string | number;
+  reason?: string | null;
+}
+
+export interface ListUnpaidLeaveEntriesQuery {
+  periodYear?: number;
+  periodMonth?: number;
+  employeeId?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ListUnpaidLeaveEntriesResult {
+  items: UnpaidLeaveEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface UpsertUnpaidLeaveInput {
+  employeeId: string;
+  periodYear: number;
+  periodMonth: number;
+  unpaidDays: string | number;
+  reason?: string | null;
+}
+
+export interface ListUnpaidLeaveQuery {
+  periodYear?: number;
+  periodMonth?: number;
+  employeeId?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ListUnpaidLeaveResult {
+  items: UnpaidLeaveRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export type PayrollErrorCode =
   | "INVALID_PAYROLL_PERIOD"
   | "INVALID_PAYDAY"
   | "PAYROLL_NOT_FOUND"
+  | "UNPAID_LEAVE_NOT_FOUND"
   | "EMPLOYEE_NOT_FOUND"
   | "EMPLOYEE_NOT_ELIGIBLE"
   | "NO_ACTIVE_SALARY_STRUCTURE"
   | "PAYROLL_ALREADY_FINALIZED"
   | "INVALID_CALCULATION"
+  | "INVALID_UNPAID_LEAVE_DAYS"
   | "DEDUCTIONS_EXCEED_GROSS";

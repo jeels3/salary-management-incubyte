@@ -10,9 +10,11 @@ import {
 } from "../../payroll/api/payroll-api";
 import {
   formatMoneyDisplay,
+  recordUnpaidLeaveDatesFormSchema,
   type EmployeeNextSalary,
   type PayrollRecord,
   type PayrollRecordSummary,
+  type UnpaidLeaveEntry,
 } from "../../payroll/schemas/payroll.schemas";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
 import type {
@@ -46,7 +48,7 @@ interface EmployeeSalarySectionProps {
   onUnauthorized: () => void;
 }
 
-type HistoryTab = "revisions" | "payrolls";
+type HistoryTab = "revisions" | "payrolls" | "unpaidLeaves";
 
 interface BreakdownRow {
   key: string;
@@ -154,7 +156,10 @@ function buildStructureBreakdown(
 function buildPayrollBreakdown(record: PayrollRecord): BreakdownModalData {
   return {
     title: `Payroll · ${formatPeriodLabel(record.periodYear, record.periodMonth)}`,
-    subtitle: `Payday ${record.paydayDate} · ${record.status === "FINALIZED" ? "Finalized" : "Draft"} · Eligible ${record.eligibleDays} / ${record.calendarDaysInMonth} days`,
+    subtitle:
+      record.unpaidLeaveDays !== "0"
+        ? `Payday ${record.paydayDate} · ${record.status === "FINALIZED" ? "Finalized" : "Draft"} · Paid ${record.paidDays} / ${record.calendarDaysInMonth} days (${record.unpaidLeaveDays} unpaid of ${record.eligibleDays} eligible)`
+        : `Payday ${record.paydayDate} · ${record.status === "FINALIZED" ? "Finalized" : "Draft"} · Eligible ${record.eligibleDays} / ${record.calendarDaysInMonth} days`,
     currencyCode: record.currencyCode,
     totals: {
       gross: record.grossAmount,
@@ -212,7 +217,10 @@ function buildNextSalaryBreakdown(nextSalary: EmployeeNextSalary): BreakdownModa
 
   return {
     title: `Next salary · ${formatPeriodLabel(nextSalary.periodYear, nextSalary.periodMonth)}`,
-    subtitle: `${whenLabel} · Eligible ${nextSalary.eligibleDays} / ${nextSalary.calendarDaysInMonth} days`,
+    subtitle:
+      nextSalary.unpaidLeaveDays && nextSalary.unpaidLeaveDays !== "0"
+        ? `${whenLabel} · Paid ${nextSalary.paidDays} / ${nextSalary.calendarDaysInMonth} days (${nextSalary.unpaidLeaveDays} unpaid)`
+        : `${whenLabel} · Eligible ${nextSalary.eligibleDays} / ${nextSalary.calendarDaysInMonth} days`,
     currencyCode: nextSalary.currencyCode,
     totals: {
       gross: nextSalary.grossAmount,
@@ -256,6 +264,8 @@ function unavailableNextSalaryMessage(nextSalary: EmployeeNextSalary): string {
       return "No upcoming salary estimate yet — assign an active salary structure.";
     case "DEDUCTIONS_EXCEED_GROSS":
       return "Next salary cannot be projected because deductions exceed gross.";
+    case "INVALID_UNPAID_LEAVE_DAYS":
+      return "Next salary cannot be projected because recorded unpaid leave exceeds eligible days.";
     default:
       return "No upcoming eligible payroll period found.";
   }
@@ -271,6 +281,7 @@ export function EmployeeSalarySection({
 }: EmployeeSalarySectionProps) {
   const [structures, setStructures] = useState<SalaryStructure[]>([]);
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecordSummary[]>([]);
+  const [unpaidLeaves, setUnpaidLeaves] = useState<UnpaidLeaveEntry[]>([]);
   const [nextSalary, setNextSalary] = useState<EmployeeNextSalary | null>(null);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [templates, setTemplates] = useState<SalaryTemplate[]>([]);
@@ -305,6 +316,17 @@ export function EmployeeSalarySection({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
 
+  const currentIso = new Date().toISOString().slice(0, 10);
+  const [leaveStartDate, setLeaveStartDate] = useState(
+    employee.joiningDate > currentIso ? employee.joiningDate : currentIso,
+  );
+  const [leaveEndDate, setLeaveEndDate] = useState("");
+  const [leavePortion, setLeavePortion] = useState<"1" | "0.5">("1");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [leaveSaving, setLeaveSaving] = useState(false);
+  const [leaveError, setLeaveError] = useState("");
+  const [leaveSuccess, setLeaveSuccess] = useState("");
+
   const sectionHeadingId = useId();
   const previewHeadingId = useId();
   const applicableHeadingId = useId();
@@ -313,6 +335,10 @@ export function EmployeeSalarySection({
   const effectiveDateId = useId();
   const addComponentId = useId();
   const asOfInputId = useId();
+  const empLeaveStartId = useId();
+  const empLeaveEndId = useId();
+  const empLeavePortionId = useId();
+  const empLeaveReasonId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -323,6 +349,7 @@ export function EmployeeSalarySection({
       componentApi.list(),
       payrollApi.list({ employeeId: employee.id, page: 1, pageSize: 50 }),
       payrollApi.getNextByEmployee(employee.id),
+      payrollApi.listUnpaidLeaveEntries({ employeeId: employee.id, page: 1, pageSize: 100 }),
     ]).then(
       ([
         structureList,
@@ -331,6 +358,7 @@ export function EmployeeSalarySection({
         componentList,
         payrollList,
         upcomingSalary,
+        unpaidLeaveList,
       ]) => {
         if (cancelled) {
           return;
@@ -341,6 +369,7 @@ export function EmployeeSalarySection({
         setCatalogComponents(componentList);
         setPayrollRecords(payrollList.items);
         setNextSalary(upcomingSalary);
+        setUnpaidLeaves(unpaidLeaveList.items);
         setLoadError("");
         setLoading(false);
       },
@@ -615,6 +644,67 @@ export function EmployeeSalarySection({
     }
   }
 
+  async function handleSaveUnpaidLeave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLeaveError("");
+    setLeaveSuccess("");
+    const parsed = recordUnpaidLeaveDatesFormSchema.safeParse({
+      startDate: leaveStartDate,
+      endDate: leaveEndDate || undefined,
+      leavePortion,
+      reason: leaveReason,
+    });
+    if (!parsed.success) {
+      setLeaveError(parsed.error.issues[0]?.message ?? "Check the unpaid leave inputs.");
+      return;
+    }
+    setLeaveSaving(true);
+    try {
+      const saved = await payrollApi.recordUnpaidLeaveDates({
+        employeeId: employee.id,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate || undefined,
+        leavePortion: parsed.data.leavePortion,
+        reason: parsed.data.reason || null,
+      });
+      setLeaveSuccess(
+        saved.length === 1 && saved[0]
+          ? `Saved unpaid leave on ${saved[0].leaveDate} (${saved[0].leavePortion} day).`
+          : `Saved ${saved.length} unpaid leave date(s) from ${parsed.data.startDate} to ${parsed.data.endDate}.`,
+      );
+      setLeaveEndDate("");
+      setLeaveReason("");
+      setReloadCount((c) => c + 1);
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setLeaveError(payrollErrorMessage(error));
+    } finally {
+      setLeaveSaving(false);
+    }
+  }
+
+  async function handleRemoveUnpaidLeave(leaveDate: string) {
+    setLeaveError("");
+    setLeaveSuccess("");
+    setLeaveSaving(true);
+    try {
+      await payrollApi.deleteUnpaidLeaveEntry(employee.id, leaveDate);
+      setLeaveSuccess(`Removed unpaid leave on ${leaveDate}.`);
+      setReloadCount((c) => c + 1);
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setLeaveError(payrollErrorMessage(error));
+    } finally {
+      setLeaveSaving(false);
+    }
+  }
+
   const nextSalaryBreakdown = nextSalary ? buildNextSalaryBreakdown(nextSalary) : null;
 
   return (
@@ -701,7 +791,9 @@ export function EmployeeSalarySection({
                   {nextSalary.availability === "SCHEDULED"
                     ? `Payday ${nextSalary.paydayDate}`
                     : `Expected payday ${nextSalary.paydayWindowStart} to ${nextSalary.paydayWindowEnd}`}
-                  {` · ${nextSalary.eligibleDays} / ${nextSalary.calendarDaysInMonth} days`}
+                  {nextSalary.unpaidLeaveDays && nextSalary.unpaidLeaveDays !== "0"
+                    ? ` · ${nextSalary.paidDays} / ${nextSalary.calendarDaysInMonth} paid (${nextSalary.unpaidLeaveDays} unpaid)`
+                    : ` · ${nextSalary.eligibleDays} / ${nextSalary.calendarDaysInMonth} days`}
                 </span>
               </div>
 
@@ -825,6 +917,15 @@ export function EmployeeSalarySection({
         >
           Monthly payrolls ({payrollRecords.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "unpaidLeaves"}
+          className={`section-tab-button${activeTab === "unpaidLeaves" ? " active" : ""}`}
+          onClick={() => setActiveTab("unpaidLeaves")}
+        >
+          Unpaid leave ({unpaidLeaves.length})
+        </button>
       </div>
 
       {loading ? (
@@ -909,73 +1010,200 @@ export function EmployeeSalarySection({
             </table>
           </div>
         )
-      ) : payrollRecords.length === 0 ? (
-        <p className="empty-state">No monthly payroll records generated for this employee yet.</p>
-      ) : (
-        <div className="table-scroll">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Month</th>
-                <th>Payday</th>
-                <th>Days</th>
-                <th>Gross</th>
-                <th>Deductions</th>
-                <th>Net</th>
-                <th>CTC</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payrollRecords.map((record) => (
-                <tr key={record.id} data-testid="employee-payroll-row">
-                  <td>
-                    <button
-                      type="button"
-                      className="range-link-button"
-                      disabled={detailLoading}
-                      onClick={() => void handleOpenPayrollDetail(record)}
-                    >
-                      <span>{formatPeriodLabel(record.periodYear, record.periodMonth)}</span>
-                      <span className="range-link-hint">Click for component breakdown</span>
-                    </button>
-                  </td>
-                  <td className="mono-cell">{record.paydayDate}</td>
-                  <td className="mono-cell">{record.eligibleDays} / {record.calendarDaysInMonth}</td>
-                  <td className="mono-cell">{record.currencyCode} {formatMoneyDisplay(record.grossAmount)}</td>
-                  <td className="mono-cell">{record.currencyCode} {formatMoneyDisplay(record.deductionsAmount)}</td>
-                  <td className="mono-cell">
-                    <strong>{record.currencyCode} {formatMoneyDisplay(record.netAmount)}</strong>
-                  </td>
-                  <td className="mono-cell">{record.currencyCode} {formatMoneyDisplay(record.ctcAmount)}</td>
-                  <td className="nowrap-cell">
-                    <span className={`status-pill ${record.status === "FINALIZED" ? "active" : "draft"}`}>
-                      {record.status === "FINALIZED" ? "Finalized" : "Draft"}
-                    </span>
-                  </td>
-                  <td className="nowrap-cell">
-                    <div className="table-actions-row">
+      ) : activeTab === "payrolls" ? (
+        payrollRecords.length === 0 ? (
+          <p className="empty-state">No monthly payroll records generated for this employee yet.</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Payday</th>
+                  <th>Days</th>
+                  <th>Gross</th>
+                  <th>Deductions</th>
+                  <th>Net</th>
+                  <th>CTC</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payrollRecords.map((record) => (
+                  <tr key={record.id} data-testid="employee-payroll-row">
+                    <td>
                       <button
                         type="button"
-                        className="secondary-button compact-button"
+                        className="range-link-button"
                         disabled={detailLoading}
                         onClick={() => void handleOpenPayrollDetail(record)}
                       >
-                        Details
+                        <span>{formatPeriodLabel(record.periodYear, record.periodMonth)}</span>
+                        <span className="range-link-hint">Click for component breakdown</span>
                       </button>
-                      <Link
-                        to={`/payroll/${record.id}`}
-                        className="secondary-button compact-button link-button"
-                      >
-                        Open
-                      </Link>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    </td>
+                    <td className="mono-cell">{record.paydayDate}</td>
+                    <td className="mono-cell">
+                      {record.paidDays} / {record.calendarDaysInMonth}
+                      {record.unpaidLeaveDays !== "0" ? (
+                        <div className="cell-subtext">{record.unpaidLeaveDays} unpaid</div>
+                      ) : null}
+                    </td>
+                    <td className="mono-cell">{record.currencyCode} {formatMoneyDisplay(record.grossAmount)}</td>
+                    <td className="mono-cell">{record.currencyCode} {formatMoneyDisplay(record.deductionsAmount)}</td>
+                    <td className="mono-cell">
+                      <strong>{record.currencyCode} {formatMoneyDisplay(record.netAmount)}</strong>
+                    </td>
+                    <td className="mono-cell">{record.currencyCode} {formatMoneyDisplay(record.ctcAmount)}</td>
+                    <td className="nowrap-cell">
+                      <span className={`status-pill ${record.status === "FINALIZED" ? "active" : "draft"}`}>
+                        {record.status === "FINALIZED" ? "Finalized" : "Draft"}
+                      </span>
+                    </td>
+                    <td className="nowrap-cell">
+                      <div className="table-actions-row">
+                        <button
+                          type="button"
+                          className="secondary-button compact-button"
+                          disabled={detailLoading}
+                          onClick={() => void handleOpenPayrollDetail(record)}
+                        >
+                          Details
+                        </button>
+                        <Link
+                          to={`/payroll/${record.id}`}
+                          className="secondary-button compact-button link-button"
+                        >
+                          Open
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : (
+        <div className="preview-panel" style={{ marginTop: 0, marginBottom: 0 }}>
+          <div className="panel-header" style={{ marginBottom: "8px" }}>
+            <h3 style={{ margin: 0 }}>Unpaid leave dates</h3>
+            <span className="cell-subtext" style={{ margin: 0 }}>
+              Single date (1 or 0.5 day) or date range · locked after payroll finalization
+            </span>
+          </div>
+
+          <form onSubmit={handleSaveUnpaidLeave} className="draft-toolbar" noValidate>
+            <div className="field">
+              <label htmlFor={empLeaveStartId}>Start date</label>
+              <input
+                id={empLeaveStartId}
+                type="date"
+                value={leaveStartDate}
+                onChange={(event) => setLeaveStartDate(event.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={empLeaveEndId}>End date (optional)</label>
+              <input
+                id={empLeaveEndId}
+                type="date"
+                value={leaveEndDate}
+                onChange={(event) => {
+                  const nextEnd = event.target.value;
+                  setLeaveEndDate(nextEnd);
+                  if (nextEnd && nextEnd !== leaveStartDate) {
+                    setLeavePortion("1");
+                  }
+                }}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={empLeavePortionId}>Duration</label>
+              <Select
+                id={empLeavePortionId}
+                value={leaveEndDate && leaveEndDate !== leaveStartDate ? "1" : leavePortion}
+                disabled={Boolean(leaveEndDate && leaveEndDate !== leaveStartDate)}
+                onChange={(nextValue) => setLeavePortion(nextValue as "1" | "0.5")}
+                options={[
+                  { value: "1", label: "Full day (1)" },
+                  { value: "0.5", label: "Half day (0.5)" },
+                ]}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor={empLeaveReasonId}>Reason</label>
+              <input
+                id={empLeaveReasonId}
+                type="text"
+                maxLength={255}
+                placeholder="Optional note"
+                value={leaveReason}
+                onChange={(event) => setLeaveReason(event.target.value)}
+              />
+            </div>
+
+            <button type="submit" className="secondary-button inline-button" disabled={leaveSaving}>
+              {leaveSaving ? "Saving..." : "Save unpaid leave"}
+            </button>
+          </form>
+
+          {leaveError ? (
+            <div role="alert" className="form-alert" style={{ marginTop: "8px" }}>
+              {leaveError}
+            </div>
+          ) : null}
+          {leaveSuccess ? (
+            <div role="status" className="form-success" style={{ marginTop: "8px" }}>
+              {leaveSuccess}
+            </div>
+          ) : null}
+
+          {unpaidLeaves.length === 0 ? (
+            <p className="empty-state" style={{ marginTop: "10px", marginBottom: 0 }}>
+              No unpaid leave dates recorded for this employee.
+            </p>
+          ) : (
+            <div className="table-scroll" style={{ marginTop: "10px" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Leave date</th>
+                    <th>Period</th>
+                    <th>Duration</th>
+                    <th>Reason</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unpaidLeaves.map((item) => (
+                    <tr key={item.id}>
+                      <td className="mono-cell">{item.leaveDate}</td>
+                      <td>{formatPeriodLabel(item.periodYear, item.periodMonth)}</td>
+                      <td className="mono-cell">
+                        {item.leavePortion === "0.5" ? "Half day (0.5)" : "Full day (1)"}
+                      </td>
+                      <td>{item.reason ?? "—"}</td>
+                      <td className="nowrap-cell">
+                        <button
+                          type="button"
+                          className="secondary-button compact-button"
+                          disabled={leaveSaving}
+                          onClick={() => void handleRemoveUnpaidLeave(item.leaveDate)}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

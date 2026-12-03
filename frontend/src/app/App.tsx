@@ -82,7 +82,7 @@ export function App({
             element={<SalaryTemplatesPage api={salaryTemplateApi} componentApi={salaryComponentApi} />}
           />
           <Route path="/fx-rates" element={<FxRatesPage api={fxApi} />} />
-          <Route path="/payroll" element={<PayrollPage api={payrollApi} />} />
+          <Route path="/payroll" element={<PayrollPage api={payrollApi} employeeApi={employeeApi} />} />
           <Route path="/payroll/:id" element={<PayrollDetailPage api={payrollApi} />} />
           <Route path="/analytics" element={<AnalyticsPage api={analyticsApi} />} />
           <Route path="*" element={<Navigate to="/analytics" replace />} />

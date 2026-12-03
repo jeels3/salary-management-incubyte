@@ -278,4 +278,180 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
       await app.close();
     }
   });
+
+  it("manages monthly unpaid leave records, deducts payroll and projections, and locks after finalization (AC-06.18..06.23)", async () => {
+    const { authentication } = createTestAuthentication();
+    const repository = new InMemoryPayrollRepository();
+    const payroll = new PayrollService(repository, () => new Date("2026-04-20T10:00:00.000Z"));
+    const employeeId = "11111111-1111-4111-8111-111111111111";
+
+    repository.contexts.push({
+      employee: {
+        id: employeeId,
+        employeeCode: "EMP-010",
+        fullName: "Meera Nair",
+        country: "United States",
+        department: "Engineering",
+        jobTitle: "Engineer",
+        employmentType: "FULL_TIME",
+      },
+      employmentPeriod: {
+        id: "22222222-2222-4222-8222-222222222222",
+        startDate: "2026-01-01",
+        endDate: null,
+      },
+      salaryStructure: {
+        id: "33333333-3333-4333-8333-333333333333",
+        currencyCode: "USD",
+        currencyPrecision: 2,
+        components: [
+          {
+            code: "BASIC",
+            name: "Basic Salary",
+            category: "EARNING",
+            calculationType: "FIXED",
+            percentageBasis: null,
+            isProratable: true,
+            value: "3000.00",
+            sortOrder: 0,
+          },
+          {
+            code: "BONUS",
+            name: "Retention Bonus",
+            category: "EARNING",
+            calculationType: "FIXED",
+            percentageBasis: null,
+            isProratable: false,
+            value: "500.00",
+            sortOrder: 1,
+          },
+        ],
+      },
+    });
+
+    const app = buildApp({ authentication, payroll });
+    await app.ready();
+    try {
+      await request(app.server).get("/unpaid-leave-entries").expect(401);
+
+      await request(app.server)
+        .post("/auth/register")
+        .send({ email: "hr-leave@example.test", password: "HrPass1!" })
+        .expect(201);
+      const login = await request(app.server)
+        .post("/auth/login")
+        .send({ email: "hr-leave@example.test", password: "HrPass1!" })
+        .expect(200);
+      const authorization = `Bearer ${login.body.data.token}`;
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-10", endDate: "2026-04-11", leavePortion: "0.5" })
+        .expect(400);
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2025-12-31", leavePortion: "1" })
+        .expect(400);
+
+      const fullDay = await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-10", leavePortion: "1", reason: "Personal day" })
+        .expect(200);
+      expect(fullDay.body.data).toHaveLength(1);
+      expect(fullDay.body.data[0]).toMatchObject({
+        employeeId,
+        leaveDate: "2026-04-10",
+        periodYear: 2026,
+        periodMonth: 4,
+        leavePortion: "1",
+        reason: "Personal day",
+      });
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-15", leavePortion: "0.5", reason: "Afternoon off" })
+        .expect(200);
+
+      const entriesRes = await request(app.server)
+        .get("/unpaid-leave-entries?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(entriesRes.body.data.total).toBe(2);
+      expect(entriesRes.body.data.items.map((item: { leaveDate: string }) => item.leaveDate)).toEqual([
+        "2026-04-10",
+        "2026-04-15",
+      ]);
+
+      const listRes = await request(app.server)
+        .get("/unpaid-leaves?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(listRes.body.data.total).toBe(1);
+      expect(listRes.body.data.items[0].unpaidDays).toBe("1.5");
+
+      const gen = await request(app.server)
+        .post("/payroll/generate")
+        .set("Authorization", authorization)
+        .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(200);
+      expect(gen.body.data.records[0]).toMatchObject({
+        eligibleDays: 30,
+        unpaidLeaveDays: "1.5",
+        paidDays: "28.5",
+        grossAmount: "3350.00",
+      });
+
+      const recordId = gen.body.data.records[0].id as string;
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-20", endDate: "2026-04-21" })
+        .expect(200);
+
+      const updatedDraft = await request(app.server)
+        .get(`/payroll/${recordId}`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(updatedDraft.body.data).toMatchObject({
+        unpaidLeaveDays: "3.5",
+        paidDays: "26.5",
+        grossAmount: "3150.00",
+      });
+
+      await request(app.server)
+        .delete(`/employees/${employeeId}/unpaid-leave-entries/2026-04-15`)
+        .set("Authorization", authorization)
+        .expect(200);
+
+      const afterDeleteDraft = await request(app.server)
+        .get(`/payroll/${recordId}`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(afterDeleteDraft.body.data).toMatchObject({
+        unpaidLeaveDays: "3",
+        paidDays: "27",
+        grossAmount: "3200.00",
+      });
+
+      await request(app.server)
+        .post(`/payroll/${recordId}/finalize`)
+        .set("Authorization", authorization)
+        .expect(200);
+
+      const blocked = await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-25", leavePortion: "1" })
+        .expect(409);
+      expect(blocked.body.error.code).toBe("PAYROLL_ALREADY_FINALIZED");
+    } finally {
+      await app.close();
+    }
+  });
 });

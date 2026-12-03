@@ -92,6 +92,13 @@ These are behavioural scenarios, not executed tests. Monetary examples use illus
 | AC-06.15 | Set payday to 28 when the resulting date is a weekend or holiday, then try day 29 | Keep the 28th and reject 29. |
 | AC-06.16 | Reach the configured payday, then HR generates or retries generation for the same employee and month | Payday alone creates no record. Manual generation and retry leave a single record. |
 | AC-06.17 | Finalize the same draft concurrently | Keep one finalized record with immutable amounts. |
+| AC-06.18 | Full-month employee (30 eligible days) takes 2 unpaid leave days with proratable Basic USD 3,000 | `paidDays = 28`, Basic and proratable earnings scale by `28 / 30` (USD 2,800.00). |
+| AC-06.19 | Employee takes 1.5 unpaid leave days in a 30-day month with proratable Basic USD 3,000 and non-proratable allowance USD 500 | `paidDays = 28.5`; Basic scales by `28.5 / 30` (USD 2,850.00), non-proratable allowance remains USD 500.00 (PD-03). |
+| AC-06.20 | Mid-month joiner (15 eligible days out of 30) takes 3 unpaid leave days | `paidDays = 12`; proratable components scale by `12 / 30`. |
+| AC-06.21 | Employee takes unpaid leave equal to all eligible days (`paidDays = 0`) | Generate/project a zero-salary record (`0.00` for all components including non-proratable components, gross, deductions, net, employer contributions and CTC). |
+| AC-06.22 | Submit a leave date outside employment, a multi-day range with `0.5` portion, or `startDate > endDate` | Reject with validation error. |
+| AC-06.23 | Record leave dates across a month (e.g. `2026-04-10` full day + `2026-04-15` half day) when a Draft exists, then try adding/removing a date after Finalized | Monthly total sums to `1.5`, Draft recalculates automatically, and finalized period rejects leave date changes (`409`). |
+| AC-06.24 | Record a multi-day unpaid leave range spanning month-end (e.g. `2026-04-29` to `2026-05-02`) | Store individual leave date entries in April (`2` days) and May (`2` days) and update each month's total independently. |
 
 ## FR-07: Currency Management
 

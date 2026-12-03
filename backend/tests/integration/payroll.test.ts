@@ -248,6 +248,157 @@ it("persists monthly payroll drafts, proration, FX rates, finalization immutabil
   });
 });
 
+it("persists unpaid leave half-days, applies deduction during batch generation, recalculates drafts, and blocks finalized edits", async () => {
+  await withDatabaseTransaction(async (transaction) => {
+    await seedCurrencies(transaction);
+    const app = buildApp({
+      authentication: createAuthenticationServices(transaction),
+      employees: createEmployeeService(transaction),
+      payroll: createPayrollService(transaction),
+    });
+    await app.ready();
+    try {
+      const hrCredentials = { email: `hr-ul-${randomUUID()}@example.test`, password: "HrPass1!" };
+      await request(app.server).post("/auth/register").send(hrCredentials).expect(201);
+      const login = await request(app.server).post("/auth/login").send(hrCredentials).expect(200);
+      const authorization = `Bearer ${login.body.data.token}`;
+
+      const suffix = randomUUID().slice(0, 6).toUpperCase();
+      const employeeRes = await request(app.server)
+        .post("/employees")
+        .set("Authorization", authorization)
+        .send({
+          employeeCode: `EMP-UL-${suffix}`,
+          email: `ul-${suffix.toLowerCase()}@acme.test`,
+          fullName: "Leave Employee",
+          country: "United States",
+          department: "Engineering",
+          jobTitle: "Engineer",
+          employmentType: "FULL_TIME",
+          joiningDate: "2026-04-01",
+        })
+        .expect(201);
+      const employeeId = employeeRes.body.data.id as string;
+
+      const period = await transaction.employmentPeriod.findFirstOrThrow({
+        where: { employeeId },
+      });
+
+      await transaction.salaryStructure.create({
+        data: {
+          employeeId,
+          employmentPeriodId: period.id,
+          currencyCode: "USD",
+          effectiveFrom: new Date("2026-04-01T00:00:00.000Z"),
+          components: {
+            create: [
+              {
+                componentCode: "BASIC",
+                componentName: "Basic Salary",
+                category: "EARNING",
+                calculationType: "FIXED",
+                percentageBasis: null,
+                isProratable: true,
+                value: "3000.00",
+                sortOrder: 0,
+              },
+              {
+                componentCode: "BONUS",
+                componentName: "Retention Bonus",
+                category: "EARNING",
+                calculationType: "FIXED",
+                percentageBasis: null,
+                isProratable: false,
+                value: "500.00",
+                sortOrder: 1,
+              },
+            ],
+          },
+        },
+      });
+
+      const firstLeave = await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-10", leavePortion: "1", reason: "Family travel" })
+        .expect(200);
+      expect(firstLeave.body.data[0].leaveDate).toBe("2026-04-10");
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-15", leavePortion: "0.5", reason: "Afternoon off" })
+        .expect(200);
+
+      const entriesRes = await request(app.server)
+        .get(`/unpaid-leave-entries?employeeId=${employeeId}&periodYear=2026&periodMonth=4`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(entriesRes.body.data.items.map((item: { leaveDate: string; leavePortion: string }) => [item.leaveDate, item.leavePortion])).toEqual([
+        ["2026-04-10", "1"],
+        ["2026-04-15", "0.5"],
+      ]);
+
+      const genRes = await request(app.server)
+        .post("/payroll/generate")
+        .set("Authorization", authorization)
+        .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5, employeeIds: [employeeId] })
+        .expect(200);
+      expect(genRes.body.data.records[0]).toMatchObject({
+        eligibleDays: 30,
+        unpaidLeaveDays: "1.5",
+        paidDays: "28.5",
+        grossAmount: "3350",
+      });
+      const payrollId = genRes.body.data.records[0].id as string;
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-20", endDate: "2026-04-21", reason: "Extended leave" })
+        .expect(200);
+
+      const updatedDetail = await request(app.server)
+        .get(`/payroll/${payrollId}`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(updatedDetail.body.data).toMatchObject({
+        unpaidLeaveDays: "3.5",
+        paidDays: "26.5",
+        grossAmount: "3150",
+      });
+
+      await request(app.server)
+        .delete(`/employees/${employeeId}/unpaid-leave-entries/2026-04-15`)
+        .set("Authorization", authorization)
+        .expect(200);
+
+      const restoredDetail = await request(app.server)
+        .get(`/payroll/${payrollId}`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(restoredDetail.body.data).toMatchObject({
+        unpaidLeaveDays: "3",
+        paidDays: "27",
+        grossAmount: "3200",
+      });
+
+      await request(app.server)
+        .post(`/payroll/${payrollId}/finalize`)
+        .set("Authorization", authorization)
+        .expect(200);
+
+      await request(app.server)
+        .post(`/employees/${employeeId}/unpaid-leaves`)
+        .set("Authorization", authorization)
+        .send({ startDate: "2026-04-25", leavePortion: "1" })
+        .expect(409);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 it("keeps a single immutable finalized record when concurrent finalize requests race (AC-06.17)", async () => {
   const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString) {

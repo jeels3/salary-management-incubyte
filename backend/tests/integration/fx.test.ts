@@ -113,6 +113,8 @@ it("persists currencies and FX rates, selects latest <= periodEnd, and leaves fi
           jobTitleSnapshot: employee.jobTitle,
           employmentTypeSnapshot: employee.employmentType,
           eligibleDays: 31,
+          unpaidLeaveDays: 0,
+          paidDays: 31,
           calendarDaysInMonth: 31,
           currencyCode: customCode,
           appliedFxRate: "85",

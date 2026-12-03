@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
+import type { EmployeeApi } from "../../employees/api/employee-api";
+import type { Employee } from "../../employees/schemas/employee.schemas";
 import {
   PayrollApiError,
   payrollErrorMessage,
@@ -12,7 +14,9 @@ import {
 import {
   formatMoneyDisplay,
   generatePayrollFormSchema,
+  recordUnpaidLeaveDatesFormSchema,
   type ListPayrollResult,
+  type ListUnpaidLeaveEntriesResult,
   type PayrollStatus,
 } from "../schemas/payroll.schemas";
 
@@ -40,7 +44,7 @@ function getPreviousMonthDefaults(): { year: number; month: number } {
   return { year: now.getFullYear(), month };
 }
 
-export function PayrollPage({ api }: { api: PayrollApi }) {
+export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi?: EmployeeApi }) {
   const { session, expireSession } = useAuth();
   const defaults = getPreviousMonthDefaults();
 
@@ -66,8 +70,22 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
   const [bulkFinalizing, setBulkFinalizing] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
 
+  const [unpaidLeaves, setUnpaidLeaves] = useState<ListUnpaidLeaveEntriesResult | null>(null);
+  const [leaveEmployees, setLeaveEmployees] = useState<Employee[]>([]);
+  const [leaveEmployeeSearch, setLeaveEmployeeSearch] = useState("");
+  const [leaveEmployeeId, setLeaveEmployeeId] = useState("");
+  const defaultLeaveDate = `${defaults.year}-${String(defaults.month).padStart(2, "0")}-01`;
+  const [leaveStartDate, setLeaveStartDate] = useState(defaultLeaveDate);
+  const [leaveEndDate, setLeaveEndDate] = useState("");
+  const [leavePortion, setLeavePortion] = useState<"1" | "0.5">("1");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [leaveSaving, setLeaveSaving] = useState(false);
+  const [leaveError, setLeaveError] = useState("");
+  const [leaveStatus, setLeaveStatus] = useState("");
+
   const generateHeadingId = useId();
   const recordsHeadingId = useId();
+  const unpaidLeaveHeadingId = useId();
   const genYearId = useId();
   const genMonthId = useId();
   const genPaydayId = useId();
@@ -75,6 +93,12 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
   const filterMonthId = useId();
   const filterStatusId = useId();
   const filterSearchId = useId();
+  const leaveEmpSearchId = useId();
+  const leaveEmpId = useId();
+  const leaveStartId = useId();
+  const leaveEndId = useId();
+  const leavePortionId = useId();
+  const leaveReasonId = useId();
 
   useEffect(() => {
     if (!session) {
@@ -106,6 +130,73 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
       cancelled = true;
     };
   }, [api, appliedFilters, expireSession, reloadCount, session]);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .listUnpaidLeaveEntries({
+        periodYear: appliedFilters.periodYear,
+        periodMonth: appliedFilters.periodMonth,
+        search: appliedFilters.search,
+        page: 1,
+        pageSize: 50,
+      })
+      .then(
+        (result) => {
+          if (!cancelled) {
+            setUnpaidLeaves(result);
+          }
+        },
+        (error) => {
+          if (cancelled) {
+            return;
+          }
+          if (error instanceof PayrollApiError && error.status === 401) {
+            expireSession();
+          }
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, appliedFilters.periodMonth, appliedFilters.periodYear, appliedFilters.search, expireSession, reloadCount, session]);
+
+  useEffect(() => {
+    if (!session || !employeeApi) {
+      return;
+    }
+    let cancelled = false;
+    employeeApi
+      .list({
+        status: "ACTIVE",
+        search: leaveEmployeeSearch.trim() || undefined,
+        sortBy: "employeeCode",
+        sortOrder: "asc",
+        page: 1,
+        pageSize: 50,
+      })
+      .then(
+        (result) => {
+          if (!cancelled) {
+            setLeaveEmployees(result.items);
+            setLeaveEmployeeId((current) =>
+              result.items.some((item) => item.id === current) ? current : (result.items[0]?.id ?? ""),
+            );
+          }
+        },
+        () => {
+          if (!cancelled) {
+            setLeaveEmployees([]);
+          }
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeApi, leaveEmployeeSearch, session]);
 
   async function handleGenerate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -243,6 +334,78 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
     setDraftSearch("");
     setLoading(true);
     setAppliedFilters({ page: 1, pageSize: 25 });
+  }
+
+  async function handleSaveUnpaidLeave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) {
+      return;
+    }
+    setLeaveError("");
+    setLeaveStatus("");
+    if (!leaveEmployeeId) {
+      setLeaveError("Select an employee.");
+      return;
+    }
+    const parsed = recordUnpaidLeaveDatesFormSchema.safeParse({
+      startDate: leaveStartDate,
+      endDate: leaveEndDate || undefined,
+      leavePortion,
+      reason: leaveReason,
+    });
+    if (!parsed.success) {
+      setLeaveError(parsed.error.issues[0]?.message ?? "Check the unpaid leave inputs.");
+      return;
+    }
+    setLeaveSaving(true);
+    try {
+      const saved = await api.recordUnpaidLeaveDates({
+        employeeId: leaveEmployeeId,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate || undefined,
+        leavePortion: parsed.data.leavePortion,
+        reason: parsed.data.reason || null,
+      });
+      const first = saved[0];
+      setLeaveStatus(
+        saved.length === 1 && first
+          ? `Saved unpaid leave on ${first.leaveDate} (${first.leavePortion} day) for ${first.employeeName}.`
+          : `Saved ${saved.length} unpaid leave date(s) for ${first?.employeeName ?? "employee"}.`,
+      );
+      setLeaveEndDate("");
+      setLeaveReason("");
+      setReloadCount((c) => c + 1);
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      setLeaveError(payrollErrorMessage(error));
+    } finally {
+      setLeaveSaving(false);
+    }
+  }
+
+  async function handleRemoveUnpaidLeave(employeeId: string, leaveDate: string) {
+    if (!session) {
+      return;
+    }
+    setLeaveError("");
+    setLeaveStatus("");
+    setLeaveSaving(true);
+    try {
+      await api.deleteUnpaidLeaveEntry(employeeId, leaveDate);
+      setLeaveStatus(`Removed unpaid leave on ${leaveDate}.`);
+      setReloadCount((c) => c + 1);
+    } catch (error) {
+      if (error instanceof PayrollApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      setLeaveError(payrollErrorMessage(error));
+    } finally {
+      setLeaveSaving(false);
+    }
   }
 
   const totalPages = payrollData ? Math.max(1, Math.ceil(payrollData.total / payrollData.pageSize)) : 1;
@@ -441,7 +604,12 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
                         <div className="cell-subtext">Payday {record.paydayDate}</div>
                       </td>
                       <td className="mono-cell">
-                        {record.eligibleDays} / {record.calendarDaysInMonth}
+                        {record.paidDays} / {record.calendarDaysInMonth}
+                        {record.unpaidLeaveDays !== "0" ? (
+                          <div className="cell-subtext">
+                            {record.unpaidLeaveDays} unpaid (of {record.eligibleDays})
+                          </div>
+                        ) : null}
                       </td>
                       <td className="mono-cell">
                         {record.currencyCode} {formatMoneyDisplay(record.grossAmount)}
@@ -527,6 +695,165 @@ export function PayrollPage({ api }: { api: PayrollApi }) {
               </div>
             ) : null}
           </>
+        )}
+      </section>
+
+      <section className="panel-card" aria-labelledby={unpaidLeaveHeadingId}>
+        <div className="fx-tester-header">
+          <h2 id={unpaidLeaveHeadingId}>Unpaid leave deductions</h2>
+          <p className="fx-tester-helper">
+            Record unpaid leave by calendar date (full day or half day, or a multi-day range) for unfinalized periods. Existing drafts recalculate automatically.
+          </p>
+        </div>
+
+        {employeeApi ? (
+          <form onSubmit={handleSaveUnpaidLeave} className="section-form-block" noValidate>
+            <div className="payroll-generate-row">
+              <div className="field">
+                <label htmlFor={leaveEmpSearchId}>Find employee</label>
+                <input
+                  id={leaveEmpSearchId}
+                  type="search"
+                  placeholder="Code or name"
+                  value={leaveEmployeeSearch}
+                  onChange={(event) => setLeaveEmployeeSearch(event.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={leaveEmpId}>Employee</label>
+                <Select
+                  id={leaveEmpId}
+                  value={leaveEmployeeId}
+                  onChange={(nextValue) => setLeaveEmployeeId(nextValue)}
+                  options={
+                    leaveEmployees.length > 0
+                      ? leaveEmployees.map((emp) => ({
+                          value: emp.id,
+                          label: `${emp.employeeCode} — ${emp.fullName}`,
+                        }))
+                      : [{ value: "", label: "No matching active employees" }]
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={leaveStartId}>Start date</label>
+                <input
+                  id={leaveStartId}
+                  type="date"
+                  value={leaveStartDate}
+                  onChange={(event) => setLeaveStartDate(event.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={leaveEndId}>End date (optional)</label>
+                <input
+                  id={leaveEndId}
+                  type="date"
+                  value={leaveEndDate}
+                  onChange={(event) => {
+                    const nextEnd = event.target.value;
+                    setLeaveEndDate(nextEnd);
+                    if (nextEnd && nextEnd !== leaveStartDate) {
+                      setLeavePortion("1");
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={leavePortionId}>Duration</label>
+                <Select
+                  id={leavePortionId}
+                  value={leaveEndDate && leaveEndDate !== leaveStartDate ? "1" : leavePortion}
+                  disabled={Boolean(leaveEndDate && leaveEndDate !== leaveStartDate)}
+                  onChange={(nextValue) => setLeavePortion(nextValue as "1" | "0.5")}
+                  options={[
+                    { value: "1", label: "Full day (1)" },
+                    { value: "0.5", label: "Half day (0.5)" },
+                  ]}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor={leaveReasonId}>Reason</label>
+                <input
+                  id={leaveReasonId}
+                  type="text"
+                  maxLength={255}
+                  placeholder="Optional note"
+                  value={leaveReason}
+                  onChange={(event) => setLeaveReason(event.target.value)}
+                />
+              </div>
+
+              <button type="submit" className="primary-button inline-button" disabled={leaveSaving}>
+                {leaveSaving ? "Saving..." : "Save unpaid leave"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {leaveError ? (
+          <div role="alert" className="form-alert">
+            {leaveError}
+          </div>
+        ) : null}
+        {leaveStatus ? (
+          <div role="status" className="form-success">
+            {leaveStatus}
+          </div>
+        ) : null}
+
+        {!unpaidLeaves || unpaidLeaves.items.length === 0 ? (
+          <p className="directory-summary" style={{ marginBottom: 0 }}>
+            No unpaid leave dates recorded for the current filters.
+          </p>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Leave date</th>
+                  <th>Period</th>
+                  <th>Duration</th>
+                  <th>Reason</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unpaidLeaves.items.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="table-link">{item.employeeName}</div>
+                      <div className="cell-subtext">{item.employeeCode}</div>
+                    </td>
+                    <td className="mono-cell">{item.leaveDate}</td>
+                    <td className="mono-cell">
+                      {item.periodYear}-{String(item.periodMonth).padStart(2, "0")}
+                    </td>
+                    <td className="mono-cell">
+                      {item.leavePortion === "0.5" ? "Half day (0.5)" : "Full day (1)"}
+                    </td>
+                    <td>{item.reason ?? "—"}</td>
+                    <td className="nowrap-cell">
+                      <button
+                        type="button"
+                        className="secondary-button compact-button"
+                        disabled={leaveSaving}
+                        onClick={() => void handleRemoveUnpaidLeave(item.employeeId, item.leaveDate)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </WorkspaceLayout>

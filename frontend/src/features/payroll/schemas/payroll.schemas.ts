@@ -35,6 +35,8 @@ export const payrollRecordSummarySchema = z.object({
   jobTitleSnapshot: z.string(),
   employmentTypeSnapshot: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT"]),
   eligibleDays: z.number().int(),
+  unpaidLeaveDays: z.string(),
+  paidDays: z.string(),
   calendarDaysInMonth: z.number().int(),
   currencyCode: z.string().length(3),
   appliedFxRate: z.string().nullable(),
@@ -83,6 +85,8 @@ export const employeeNextSalarySchema = z.object({
   paydayWindowStart: z.string().nullable(),
   paydayWindowEnd: z.string().nullable(),
   eligibleDays: z.number().int().nullable(),
+  unpaidLeaveDays: z.string().nullable(),
+  paidDays: z.string().nullable(),
   calendarDaysInMonth: z.number().int().nullable(),
   currencyCode: z.string().length(3).nullable(),
   appliedFxRate: z.string().nullable(),
@@ -103,6 +107,7 @@ export const employeeNextSalarySchema = z.object({
       "NO_ACTIVE_SALARY_STRUCTURE",
       "NOT_ELIGIBLE",
       "DEDUCTIONS_EXCEED_GROSS",
+      "INVALID_UNPAID_LEAVE_DAYS",
     ])
     .nullable(),
 });
@@ -174,6 +179,93 @@ export const paydayUpdateFormSchema = z.object({
     .max(28, "Payday must be between 1 and 28."),
 });
 
+export const unpaidLeaveRecordSchema = z.object({
+  id: z.string().uuid(),
+  employeeId: z.string().uuid(),
+  employeeCode: z.string(),
+  employeeName: z.string(),
+  periodYear: z.number().int(),
+  periodMonth: z.number().int(),
+  unpaidDays: z.string(),
+  reason: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const unpaidLeaveResponseSchema = z.object({
+  data: unpaidLeaveRecordSchema,
+});
+
+export const listUnpaidLeaveResponseSchema = z.object({
+  data: z.object({
+    items: z.array(unpaidLeaveRecordSchema),
+    total: z.number().int(),
+    page: z.number().int(),
+    pageSize: z.number().int(),
+  }),
+});
+
+export const unpaidLeaveEntrySchema = z.object({
+  id: z.string().uuid(),
+  employeeId: z.string().uuid(),
+  employeeCode: z.string(),
+  employeeName: z.string(),
+  leaveDate: z.string(),
+  periodYear: z.number().int(),
+  periodMonth: z.number().int(),
+  leavePortion: z.string(),
+  reason: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const unpaidLeaveEntriesResponseSchema = z.object({
+  data: z.array(unpaidLeaveEntrySchema),
+});
+
+export const listUnpaidLeaveEntriesResponseSchema = z.object({
+  data: z.object({
+    items: z.array(unpaidLeaveEntrySchema),
+    total: z.number().int(),
+    page: z.number().int(),
+    pageSize: z.number().int(),
+  }),
+});
+
+export const deleteUnpaidLeaveResponseSchema = z.object({
+  data: z.object({
+    deleted: z.boolean(),
+  }),
+});
+
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+export const recordUnpaidLeaveDatesFormSchema = z
+  .object({
+    startDate: z.string().regex(isoDatePattern, "Select a valid start date."),
+    endDate: z.string().optional(),
+    leavePortion: z.enum(["1", "0.5"]),
+    reason: z.string().trim().max(255, "Reason cannot exceed 255 characters.").optional(),
+  })
+  .superRefine((value, ctx) => {
+    const end = value.endDate?.trim() || value.startDate;
+    if (!isoDatePattern.test(end)) {
+      ctx.addIssue({ code: "custom", path: ["endDate"], message: "Select a valid end date." });
+      return;
+    }
+    if (end < value.startDate) {
+      ctx.addIssue({ code: "custom", path: ["endDate"], message: "End date cannot precede start date." });
+      return;
+    }
+    if (end !== value.startDate && value.leavePortion === "0.5") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["leavePortion"],
+        message: "Half-day leave applies to a single date only.",
+      });
+    }
+  });
+
 export type PayrollStatus = z.infer<typeof payrollStatusSchema>;
 export type PayrollComponent = z.infer<typeof payrollComponentSchema>;
 export type PayrollRecordSummary = z.infer<typeof payrollRecordSummarySchema>;
@@ -182,6 +274,10 @@ export type NextSalaryComponent = z.infer<typeof nextSalaryComponentSchema>;
 export type EmployeeNextSalary = z.infer<typeof employeeNextSalarySchema>;
 export type GeneratePayrollResult = z.infer<typeof generatePayrollResponseSchema>["data"];
 export type ListPayrollResult = z.infer<typeof listPayrollResponseSchema>["data"];
+export type UnpaidLeaveRecord = z.infer<typeof unpaidLeaveRecordSchema>;
+export type ListUnpaidLeaveResult = z.infer<typeof listUnpaidLeaveResponseSchema>["data"];
+export type UnpaidLeaveEntry = z.infer<typeof unpaidLeaveEntrySchema>;
+export type ListUnpaidLeaveEntriesResult = z.infer<typeof listUnpaidLeaveEntriesResponseSchema>["data"];
 
 export function formatMoneyDisplay(value: string, decimals = 2): string {
   const trimmed = value.trim();

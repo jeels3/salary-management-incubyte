@@ -10,7 +10,7 @@ import {
 } from "../../salary-calculation/domain/decimal.js";
 import { calculateMonthlySalary } from "../../salary-calculation/domain/salary-calculator.js";
 import { SalaryCalculationError } from "../../salary-calculation/domain/salary-calculation.errors.js";
-import { getDaysInMonth } from "./payroll-calendar.js";
+import { computePaidDays, getDaysInMonth } from "./payroll-calendar.js";
 import { PayrollError } from "./payroll.errors.js";
 import type {
   CalculatedPayrollComponent,
@@ -137,6 +137,51 @@ function computeComponentAmounts(params: {
   };
 }
 
+function buildZeroPayrollResult(params: {
+  input: PayrollCalculationInput;
+  unpaidLeaveDays: string;
+  paidDays: string;
+  fxRateId: string | null;
+  appliedFxRate: string | null;
+  orderedComponents: PayrollComponentInput[];
+}): PayrollCalculationResult {
+  const { input, unpaidLeaveDays, paidDays, fxRateId, appliedFxRate, orderedComponents } = params;
+  const zeroAmount = formatScaledUnits(0n, input.currencyPrecision);
+  const zeroUsd = toUsdOrNull(zeroAmount, appliedFxRate);
+  return {
+    eligibleDays: input.eligibleDays,
+    unpaidLeaveDays,
+    paidDays,
+    calendarDaysInMonth: input.calendarDaysInMonth,
+    currencyCode: input.currencyCode.trim().toUpperCase(),
+    fxRateId,
+    appliedFxRate,
+    grossAmount: zeroAmount,
+    deductionsAmount: zeroAmount,
+    netAmount: zeroAmount,
+    employerContributionsAmount: zeroAmount,
+    ctcAmount: zeroAmount,
+    grossUsd: zeroUsd,
+    deductionsUsd: zeroUsd,
+    netUsd: zeroUsd,
+    employerContributionsUsd: zeroUsd,
+    ctcUsd: zeroUsd,
+    components: orderedComponents.map((component) => ({
+      componentCode: component.code.trim().toUpperCase(),
+      componentName: component.name.trim(),
+      category: component.category,
+      calculationType: component.calculationType,
+      percentageBasis: component.percentageBasis,
+      isProratable: component.isProratable,
+      configuredValue: component.value.trim(),
+      baseAmount: zeroAmount,
+      calculatedAmount: zeroAmount,
+      calculatedAmountUsd: zeroUsd,
+      sortOrder: component.sortOrder,
+    })),
+  };
+}
+
 export function calculateMonthlyPayroll(input: PayrollCalculationInput): PayrollCalculationResult {
   const expectedDays = getDaysInMonth(input.periodYear, input.periodMonth);
   if (input.calendarDaysInMonth !== expectedDays) {
@@ -146,19 +191,34 @@ export function calculateMonthlyPayroll(input: PayrollCalculationInput): Payroll
     throw new PayrollError("EMPLOYEE_NOT_ELIGIBLE", "Employee has no eligible days in payroll period");
   }
 
+  const { unpaidLeaveDays, paidDays, paidHalfDayUnits, paidDayFraction } = computePaidDays(
+    input.eligibleDays,
+    input.unpaidLeaveDays ?? "0",
+  );
+
   const { fullGrossFraction, fullBasicFraction, basicIsProratable } = buildBaseline(input);
+  const appliedFxRate = input.applicableFxRate?.ratePerUsd ?? null;
+  const fxRateId = input.applicableFxRate?.id ?? null;
+  const orderedComponents = [...input.components].sort((a, b) => a.sortOrder - b.sortOrder);
+
+  if (paidHalfDayUnits === 0n) {
+    return buildZeroPayrollResult({
+      input,
+      unpaidLeaveDays,
+      paidDays,
+      fxRateId,
+      appliedFxRate,
+      orderedComponents,
+    });
+  }
+
   const prorationRatio: DecimalFraction = {
-    numerator: BigInt(input.eligibleDays),
-    denominator: BigInt(input.calendarDaysInMonth),
+    numerator: paidDayFraction.numerator,
+    denominator: paidDayFraction.denominator * BigInt(input.calendarDaysInMonth),
   };
   const proratedBasicFraction = basicIsProratable
     ? multiplyFractions(fullBasicFraction, prorationRatio)
     : fullBasicFraction;
-
-  const appliedFxRate = input.applicableFxRate?.ratePerUsd ?? null;
-  const fxRateId = input.applicableFxRate?.id ?? null;
-
-  const orderedComponents = [...input.components].sort((a, b) => a.sortOrder - b.sortOrder);
   const earnings = orderedComponents.filter((c) => c.category === "EARNING");
   const nonEarnings = orderedComponents.filter((c) => c.category !== "EARNING");
 
@@ -225,6 +285,8 @@ export function calculateMonthlyPayroll(input: PayrollCalculationInput): Payroll
 
   return {
     eligibleDays: input.eligibleDays,
+    unpaidLeaveDays,
+    paidDays,
     calendarDaysInMonth: input.calendarDaysInMonth,
     currencyCode: input.currencyCode.trim().toUpperCase(),
     fxRateId,

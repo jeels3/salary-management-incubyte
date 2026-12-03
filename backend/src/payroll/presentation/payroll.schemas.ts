@@ -36,3 +36,28 @@ export const listPayrollQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
+
+export const unpaidLeaveEmployeeParamSchema = z.object({
+  employeeId: z.string().uuid(),
+});
+
+export const unpaidLeaveEntryParamSchema = z.object({
+  employeeId: z.string().uuid(),
+  leaveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+export const recordUnpaidLeaveDatesBodySchema = z.object({
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  leavePortion: z.union([z.literal("0.5"), z.literal("1"), z.literal(0.5), z.literal(1)]).optional(),
+  reason: z.string().trim().max(255).nullable().optional(),
+});
+
+export const listUnpaidLeaveQuerySchema = z.object({
+  periodYear: z.coerce.number().int().min(2000).max(2100).optional(),
+  periodMonth: z.coerce.number().int().min(1).max(12).optional(),
+  employeeId: z.string().uuid().optional(),
+  search: z.string().trim().min(1).max(150).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});

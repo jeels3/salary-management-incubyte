@@ -155,6 +155,8 @@ it("persists salary assignments, revisions, backdating, termination invalidation
           jobTitleSnapshot: "Engineer",
           employmentTypeSnapshot: "FULL_TIME",
           eligibleDays: 31,
+          unpaidLeaveDays: 0,
+          paidDays: 31,
           calendarDaysInMonth: 31,
           currencyCode: "USD",
           appliedFxRate: "1",

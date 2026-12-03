@@ -114,6 +114,8 @@ model Employee {
   employmentPeriods EmploymentPeriod[]
   salaryStructures  SalaryStructure[]
   payrollRecords    PayrollRecord[]
+  unpaidLeaveRecords UnpaidLeaveRecord[]
+  unpaidLeaveEntries UnpaidLeaveEntry[]
 
   @@index([status, country, department, employmentType])
   @@index([fullName])
@@ -252,6 +254,8 @@ model PayrollRecord {
   jobTitleSnapshot            String         @map("job_title_snapshot") @db.VarChar(120)
   employmentTypeSnapshot      EmploymentType @map("employment_type_snapshot")
   eligibleDays                Int            @map("eligible_days") @db.SmallInt
+  unpaidLeaveDays             Decimal        @default(0) @map("unpaid_leave_days") @db.Decimal(5, 1)
+  paidDays                    Decimal        @map("paid_days") @db.Decimal(5, 1)
   calendarDaysInMonth         Int            @map("calendar_days_in_month") @db.SmallInt
   currencyCode                String         @map("currency_code") @db.VarChar(3)
   appliedFxRate               Decimal?       @map("applied_fx_rate") @db.Decimal(18, 6)
@@ -302,4 +306,40 @@ model PayrollRecordComponent {
   @@unique([payrollRecordId, componentCode])
   @@index([componentCode])
   @@map("payroll_record_components")
+}
+
+model UnpaidLeaveRecord {
+  id          String   @id @default(uuid()) @db.Uuid
+  employeeId  String   @map("employee_id") @db.Uuid
+  periodYear  Int      @map("period_year") @db.SmallInt
+  periodMonth Int      @map("period_month") @db.SmallInt
+  unpaidDays  Decimal  @map("unpaid_days") @db.Decimal(5, 1)
+  reason      String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, periodYear, periodMonth])
+  @@index([periodYear, periodMonth])
+  @@map("unpaid_leave_records")
+}
+
+model UnpaidLeaveEntry {
+  id           String   @id @default(uuid()) @db.Uuid
+  employeeId   String   @map("employee_id") @db.Uuid
+  leaveDate    DateTime @map("leave_date") @db.Date
+  periodYear   Int      @map("period_year") @db.SmallInt
+  periodMonth  Int      @map("period_month") @db.SmallInt
+  leavePortion Decimal  @map("leave_portion") @db.Decimal(2, 1)
+  reason       String?  @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, leaveDate])
+  @@index([employeeId, periodYear, periodMonth])
+  @@index([periodYear, periodMonth])
+  @@map("unpaid_leave_entries")
 }

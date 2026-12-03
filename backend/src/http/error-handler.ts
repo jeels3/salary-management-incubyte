@@ -106,6 +106,7 @@ function mapFxErrorStatus(error: FxError): number {
 function mapPayrollErrorStatus(error: PayrollError): number {
   switch (error.code) {
     case "PAYROLL_NOT_FOUND":
+    case "UNPAID_LEAVE_NOT_FOUND":
     case "EMPLOYEE_NOT_FOUND":
       return 404;
     case "PAYROLL_ALREADY_FINALIZED":
@@ -115,6 +116,7 @@ function mapPayrollErrorStatus(error: PayrollError): number {
     case "INVALID_PAYDAY":
     case "EMPLOYEE_NOT_ELIGIBLE":
     case "INVALID_CALCULATION":
+    case "INVALID_UNPAID_LEAVE_DAYS":
     case "DEDUCTIONS_EXCEED_GROSS":
       return 400;
   }

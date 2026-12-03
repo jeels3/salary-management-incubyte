@@ -1,7 +1,14 @@
 import {
   calculateEligibleDays,
+  computePaidDays,
   computePaydayDate,
+  expandLeaveDateRange,
+  formatHalfDayUnits,
   getPeriodBounds,
+  isDateWithinEmploymentPeriod,
+  parseLeavePortionHalfDayUnits,
+  parseStrictCalendarIsoDate,
+  parseUnpaidLeaveHalfDayUnits,
 } from "../domain/payroll-calendar.js";
 import { calculateMonthlyPayroll } from "../domain/payroll-calculator.js";
 import { PayrollError } from "../domain/payroll.errors.js";
@@ -17,10 +24,18 @@ import type {
   GeneratePayrollResult,
   ListPayrollQuery,
   ListPayrollResult,
+  ListUnpaidLeaveEntriesQuery,
+  ListUnpaidLeaveEntriesResult,
+  ListUnpaidLeaveQuery,
+  ListUnpaidLeaveResult,
   NextSalaryUnavailableReason,
   PayrollRecord,
   PayrollRecordSummary,
+  RecordUnpaidLeaveDatesInput,
   SkippedPayrollEmployee,
+  UnpaidLeaveEntry,
+  UnpaidLeaveRecord,
+  UpsertUnpaidLeaveInput,
 } from "../domain/payroll.types.js";
 
 const PAYROLL_CONTEXT_BATCH_SIZE = 200;
@@ -165,6 +180,7 @@ export class PayrollService {
       currencyCode: context.salaryStructure.currencyCode,
       currencyPrecision: context.salaryStructure.currencyPrecision,
       eligibleDays,
+      unpaidLeaveDays: context.unpaidLeaveDays ?? "0",
       calendarDaysInMonth,
       components: context.salaryStructure.components,
       applicableFxRate,
@@ -186,6 +202,8 @@ export class PayrollService {
       jobTitleSnapshot: context.employee.jobTitle,
       employmentTypeSnapshot: context.employee.employmentType,
       eligibleDays: calculated.eligibleDays,
+      unpaidLeaveDays: calculated.unpaidLeaveDays,
+      paidDays: calculated.paidDays,
       calendarDaysInMonth: calculated.calendarDaysInMonth,
       currencyCode: calculated.currencyCode,
       appliedFxRate: calculated.appliedFxRate,
@@ -257,6 +275,267 @@ export class PayrollService {
       throw new PayrollError("PAYROLL_NOT_FOUND", "Payroll record was not found");
     }
     return record;
+  }
+
+  async listUnpaidLeaves(query: ListUnpaidLeaveQuery): Promise<ListUnpaidLeaveResult> {
+    return this.repository.listUnpaidLeaves(query);
+  }
+
+  async listUnpaidLeaveEntries(query: ListUnpaidLeaveEntriesQuery): Promise<ListUnpaidLeaveEntriesResult> {
+    return this.repository.listUnpaidLeaveEntries(query);
+  }
+
+  async recordUnpaidLeaveDates(input: RecordUnpaidLeaveDatesInput): Promise<UnpaidLeaveEntry[]> {
+    const endDate = input.endDate ?? input.startDate;
+    const expandedDates = expandLeaveDateRange(input.startDate, endDate);
+    const portionUnits = parseLeavePortionHalfDayUnits(input.leavePortion ?? "1");
+    if (expandedDates.length > 1 && portionUnits !== 2n) {
+      throw new PayrollError(
+        "INVALID_UNPAID_LEAVE_DAYS",
+        "Multi-day unpaid leave ranges must use full days (1 day per date)",
+      );
+    }
+    const leavePortion = formatHalfDayUnits(portionUnits);
+    const reason = input.reason?.trim() || null;
+
+    const schedule = await this.repository.findEmployeeScheduleContext(input.employeeId);
+    if (!schedule) {
+      throw new PayrollError("EMPLOYEE_NOT_FOUND", "Employee not found");
+    }
+
+    for (const dateIso of expandedDates) {
+      const covered = schedule.employmentPeriods.some((period) =>
+        isDateWithinEmploymentPeriod(dateIso, period.startDate, period.endDate),
+      );
+      if (!covered) {
+        throw new PayrollError(
+          "EMPLOYEE_NOT_ELIGIBLE",
+          `Leave date ${dateIso} is outside the employee's active employment periods`,
+        );
+      }
+    }
+
+    const entriesToPersist: Array<{
+      leaveDate: string;
+      periodYear: number;
+      periodMonth: number;
+      leavePortion: string;
+      reason: string | null;
+    }> = [];
+    const datesByMonth = new Map<string, { periodYear: number; periodMonth: number; dates: Set<string> }>();
+
+    for (const dateIso of expandedDates) {
+      const parsed = parseStrictCalendarIsoDate(dateIso);
+      const monthKey = `${parsed.year}-${parsed.month}`;
+      let monthBucket = datesByMonth.get(monthKey);
+      if (!monthBucket) {
+        monthBucket = { periodYear: parsed.year, periodMonth: parsed.month, dates: new Set() };
+        datesByMonth.set(monthKey, monthBucket);
+      }
+      monthBucket.dates.add(parsed.isoDate);
+      entriesToPersist.push({
+        leaveDate: parsed.isoDate,
+        periodYear: parsed.year,
+        periodMonth: parsed.month,
+        leavePortion,
+        reason,
+      });
+    }
+
+    const draftsToRecalculate: string[] = [];
+
+    for (const bucket of datesByMonth.values()) {
+      const existingRecord = schedule.records.find(
+        (record) =>
+          record.periodYear === bucket.periodYear && record.periodMonth === bucket.periodMonth,
+      );
+      if (existingRecord?.status === "FINALIZED") {
+        throw new PayrollError(
+          "PAYROLL_ALREADY_FINALIZED",
+          "Finalized payroll records are immutable; unpaid leave cannot be modified",
+        );
+      }
+
+      const { periodStart, periodEnd, calendarDaysInMonth } = getPeriodBounds(
+        bucket.periodYear,
+        bucket.periodMonth,
+      );
+      const eligibleDays = schedule.employmentPeriods.reduce(
+        (maxDays, period) =>
+          Math.max(maxDays, calculateEligibleDays(periodStart, periodEnd, period.startDate, period.endDate)),
+        0,
+      );
+      if (eligibleDays <= 0) {
+        throw new PayrollError("EMPLOYEE_NOT_ELIGIBLE", "Employee has no eligible days in this period");
+      }
+
+      const existingEntries = await this.repository.listUnpaidLeaveEntries({
+        employeeId: input.employeeId,
+        periodYear: bucket.periodYear,
+        periodMonth: bucket.periodMonth,
+        page: 1,
+        pageSize: 100,
+      });
+      const existingOtherUnits = existingEntries.items
+        .filter((entry) => !bucket.dates.has(entry.leaveDate))
+        .reduce((sum, entry) => sum + parseUnpaidLeaveHalfDayUnits(entry.leavePortion), 0n);
+      const newUnits = portionUnits * BigInt(bucket.dates.size);
+      const paidSummary = computePaidDays(
+        eligibleDays,
+        formatHalfDayUnits(existingOtherUnits + newUnits),
+      );
+
+      if (existingRecord?.status === "DRAFT") {
+        const context = await this.repository.findContextByEmployeeAndPeriod(
+          input.employeeId,
+          periodStart,
+          periodEnd,
+        );
+        if (context?.salaryStructure) {
+          calculateMonthlyPayroll({
+            periodYear: bucket.periodYear,
+            periodMonth: bucket.periodMonth,
+            currencyCode: context.salaryStructure.currencyCode,
+            currencyPrecision: context.salaryStructure.currencyPrecision,
+            eligibleDays,
+            unpaidLeaveDays: paidSummary.unpaidLeaveDays,
+            calendarDaysInMonth,
+            components: context.salaryStructure.components,
+            applicableFxRate: null,
+          });
+        }
+        draftsToRecalculate.push(existingRecord.id);
+      }
+    }
+
+    const saved = await this.repository.upsertUnpaidLeaveEntriesAndSyncMonths({
+      employeeId: input.employeeId,
+      entries: entriesToPersist,
+    });
+
+    for (const draftId of draftsToRecalculate) {
+      await this.recalculateById(draftId);
+    }
+
+    return saved;
+  }
+
+  async deleteUnpaidLeaveEntry(employeeId: string, leaveDate: string): Promise<void> {
+    const parsed = parseStrictCalendarIsoDate(leaveDate);
+    const existingRecord = await this.repository.findRecordByEmployeeAndPeriod(
+      employeeId,
+      parsed.year,
+      parsed.month,
+    );
+    if (existingRecord?.status === "FINALIZED") {
+      throw new PayrollError(
+        "PAYROLL_ALREADY_FINALIZED",
+        "Finalized payroll records are immutable; unpaid leave cannot be deleted",
+      );
+    }
+    const deleted = await this.repository.deleteUnpaidLeaveEntryAndSyncMonth(
+      employeeId,
+      parsed.isoDate,
+      parsed.year,
+      parsed.month,
+    );
+    if (!deleted) {
+      throw new PayrollError("UNPAID_LEAVE_NOT_FOUND", "Unpaid leave date entry was not found");
+    }
+    if (existingRecord?.status === "DRAFT") {
+      await this.recalculateById(existingRecord.id);
+    }
+  }
+
+  async upsertUnpaidLeave(input: UpsertUnpaidLeaveInput): Promise<UnpaidLeaveRecord> {
+    const { periodStart, periodEnd, calendarDaysInMonth } = getPeriodBounds(
+      input.periodYear,
+      input.periodMonth,
+    );
+    const context = await this.repository.findContextByEmployeeAndPeriod(
+      input.employeeId,
+      periodStart,
+      periodEnd,
+    );
+    if (!context) {
+      throw new PayrollError("EMPLOYEE_NOT_FOUND", "Employee not found");
+    }
+    if (!context.employmentPeriod) {
+      throw new PayrollError("EMPLOYEE_NOT_ELIGIBLE", "Employee is not eligible for this payroll period");
+    }
+    const eligibleDays = calculateEligibleDays(
+      periodStart,
+      periodEnd,
+      context.employmentPeriod.startDate,
+      context.employmentPeriod.endDate,
+    );
+    if (eligibleDays <= 0) {
+      throw new PayrollError("EMPLOYEE_NOT_ELIGIBLE", "Employee has no eligible days in this period");
+    }
+
+    const paidSummary = computePaidDays(eligibleDays, input.unpaidDays);
+
+    const existingRecord = await this.repository.findRecordByEmployeeAndPeriod(
+      input.employeeId,
+      input.periodYear,
+      input.periodMonth,
+    );
+    if (existingRecord?.status === "FINALIZED") {
+      throw new PayrollError(
+        "PAYROLL_ALREADY_FINALIZED",
+        "Finalized payroll records are immutable; unpaid leave cannot be modified",
+      );
+    }
+
+    if (existingRecord?.status === "DRAFT" && context.salaryStructure) {
+      calculateMonthlyPayroll({
+        periodYear: input.periodYear,
+        periodMonth: input.periodMonth,
+        currencyCode: context.salaryStructure.currencyCode,
+        currencyPrecision: context.salaryStructure.currencyPrecision,
+        eligibleDays,
+        unpaidLeaveDays: paidSummary.unpaidLeaveDays,
+        calendarDaysInMonth,
+        components: context.salaryStructure.components,
+        applicableFxRate: null,
+      });
+    }
+
+    const saved = await this.repository.upsertUnpaidLeave({
+      employeeId: input.employeeId,
+      periodYear: input.periodYear,
+      periodMonth: input.periodMonth,
+      unpaidDays: paidSummary.unpaidLeaveDays,
+      reason: input.reason?.trim() || null,
+    });
+
+    if (existingRecord?.status === "DRAFT" && context.salaryStructure) {
+      await this.recalculateById(existingRecord.id);
+    }
+
+    return saved;
+  }
+
+  async deleteUnpaidLeave(employeeId: string, periodYear: number, periodMonth: number): Promise<void> {
+    getPeriodBounds(periodYear, periodMonth);
+    const existingRecord = await this.repository.findRecordByEmployeeAndPeriod(
+      employeeId,
+      periodYear,
+      periodMonth,
+    );
+    if (existingRecord?.status === "FINALIZED") {
+      throw new PayrollError(
+        "PAYROLL_ALREADY_FINALIZED",
+        "Finalized payroll records are immutable; unpaid leave cannot be deleted",
+      );
+    }
+    const deleted = await this.repository.deleteUnpaidLeave(employeeId, periodYear, periodMonth);
+    if (!deleted) {
+      throw new PayrollError("UNPAID_LEAVE_NOT_FOUND", "Unpaid leave record was not found");
+    }
+    if (existingRecord?.status === "DRAFT") {
+      await this.recalculateById(existingRecord.id);
+    }
   }
 
   async getNextSalary(employeeId: string): Promise<EmployeeNextSalary> {
@@ -350,6 +629,7 @@ export class PayrollService {
           currencyCode: context.salaryStructure.currencyCode,
           currencyPrecision: context.salaryStructure.currencyPrecision,
           eligibleDays,
+          unpaidLeaveDays: context.unpaidLeaveDays ?? "0",
           calendarDaysInMonth,
           components: context.salaryStructure.components,
           applicableFxRate,
@@ -365,6 +645,8 @@ export class PayrollService {
           paydayWindowStart: computePaydayDate(candidate.year, candidate.month, 1),
           paydayWindowEnd: computePaydayDate(candidate.year, candidate.month, 28),
           eligibleDays: calculated.eligibleDays,
+          unpaidLeaveDays: calculated.unpaidLeaveDays,
+          paidDays: calculated.paidDays,
           calendarDaysInMonth: calculated.calendarDaysInMonth,
           currencyCode: calculated.currencyCode,
           appliedFxRate: calculated.appliedFxRate,
@@ -382,8 +664,11 @@ export class PayrollService {
           reason: null,
         };
       } catch (error) {
-        if (error instanceof PayrollError && error.code === "DEDUCTIONS_EXCEED_GROSS") {
-          lastUnavailableReason = "DEDUCTIONS_EXCEED_GROSS";
+        if (
+          error instanceof PayrollError &&
+          (error.code === "DEDUCTIONS_EXCEED_GROSS" || error.code === "INVALID_UNPAID_LEAVE_DAYS")
+        ) {
+          lastUnavailableReason = error.code;
           continue;
         }
         throw error;
@@ -401,6 +686,8 @@ export class PayrollService {
       paydayWindowStart: null,
       paydayWindowEnd: null,
       eligibleDays: null,
+      unpaidLeaveDays: null,
+      paidDays: null,
       calendarDaysInMonth: null,
       currencyCode: null,
       appliedFxRate: null,
@@ -431,6 +718,8 @@ export class PayrollService {
       paydayWindowStart: null,
       paydayWindowEnd: null,
       eligibleDays: record.eligibleDays,
+      unpaidLeaveDays: record.unpaidLeaveDays,
+      paidDays: record.paidDays,
       calendarDaysInMonth: record.calendarDaysInMonth,
       currencyCode: record.currencyCode,
       appliedFxRate: record.appliedFxRate,
@@ -538,18 +827,22 @@ export class PayrollService {
         currencyCode: context.salaryStructure.currencyCode,
         currencyPrecision: context.salaryStructure.currencyPrecision,
         eligibleDays,
+        unpaidLeaveDays: context.unpaidLeaveDays ?? "0",
         calendarDaysInMonth,
         components: context.salaryStructure.components,
         applicableFxRate,
       });
     } catch (error) {
-      if (error instanceof PayrollError && error.code === "DEDUCTIONS_EXCEED_GROSS") {
+      if (
+        error instanceof PayrollError &&
+        (error.code === "DEDUCTIONS_EXCEED_GROSS" || error.code === "INVALID_UNPAID_LEAVE_DAYS")
+      ) {
         return {
           type: "skipped",
           skipped: {
             employeeId: context.employee.id,
             employeeCode: context.employee.employeeCode,
-            reason: "DEDUCTIONS_EXCEED_GROSS",
+            reason: error.code,
           },
         };
       }
@@ -572,6 +865,8 @@ export class PayrollService {
       jobTitleSnapshot: context.employee.jobTitle,
       employmentTypeSnapshot: context.employee.employmentType,
       eligibleDays: calculated.eligibleDays,
+      unpaidLeaveDays: calculated.unpaidLeaveDays,
+      paidDays: calculated.paidDays,
       calendarDaysInMonth: calculated.calendarDaysInMonth,
       currencyCode: calculated.currencyCode,
       appliedFxRate: calculated.appliedFxRate,

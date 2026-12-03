@@ -1,5 +1,9 @@
 import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
 import { toIsoDate, toUtcDate } from "../../employees/infrastructure/prisma-employee.repository.js";
+import {
+  formatHalfDayUnits,
+  parseUnpaidLeaveHalfDayUnits,
+} from "../domain/payroll-calendar.js";
 import type {
   EmployeePayrollScheduleContext,
   FinalizePayrollResult,
@@ -13,9 +17,15 @@ import type {
   BulkFinalizePayrollResult,
   ListPayrollQuery,
   ListPayrollResult,
+  ListUnpaidLeaveEntriesQuery,
+  ListUnpaidLeaveEntriesResult,
+  ListUnpaidLeaveQuery,
+  ListUnpaidLeaveResult,
   PayrollRecord,
   PayrollRecordComponent,
   PayrollRecordSummary,
+  UnpaidLeaveEntry,
+  UnpaidLeaveRecord,
 } from "../domain/payroll.types.js";
 
 type PayrollDatabaseClient = Pick<
@@ -26,6 +36,8 @@ type PayrollDatabaseClient = Pick<
   | "fxRate"
   | "payrollRecord"
   | "payrollRecordComponent"
+  | "unpaidLeaveRecord"
+  | "unpaidLeaveEntry"
 > & { $transaction?: PrismaClient["$transaction"] };
 
 type PayrollSummaryRow = Prisma.PayrollRecordGetPayload<Record<string, never>>;
@@ -70,6 +82,8 @@ function mapSummary(row: PayrollSummaryRow): PayrollRecordSummary {
     jobTitleSnapshot: row.jobTitleSnapshot,
     employmentTypeSnapshot: row.employmentTypeSnapshot,
     eligibleDays: row.eligibleDays,
+    unpaidLeaveDays: formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(row.unpaidLeaveDays.toString())),
+    paidDays: formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(row.paidDays.toString())),
     calendarDaysInMonth: row.calendarDaysInMonth,
     currencyCode: row.currencyCode,
     appliedFxRate: row.appliedFxRate ? row.appliedFxRate.toString() : null,
@@ -119,6 +133,8 @@ export class PrismaPayrollRepository implements PayrollRepository {
   ): Promise<PayrollEligibleEmployeeContext[]> {
     const startUtc = toUtcDate(periodStart);
     const endUtc = toUtcDate(periodEnd);
+    const periodYear = Number(periodStart.slice(0, 4));
+    const periodMonth = Number(periodStart.slice(5, 7));
 
     const employees = await this.database.employee.findMany({
       where: {
@@ -158,6 +174,10 @@ export class PrismaPayrollRepository implements PayrollRepository {
             components: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
           },
         },
+        unpaidLeaveRecords: {
+          where: { periodYear, periodMonth },
+          take: 1,
+        },
       },
     });
 
@@ -166,6 +186,7 @@ export class PrismaPayrollRepository implements PayrollRepository {
       const structure = period
         ? employee.salaryStructures.find((s) => s.employmentPeriodId === period.id) ?? null
         : null;
+      const unpaidLeave = employee.unpaidLeaveRecords[0] ?? null;
 
       return {
         employee: {
@@ -201,6 +222,9 @@ export class PrismaPayrollRepository implements PayrollRepository {
               })),
             }
           : null,
+        unpaidLeaveDays: unpaidLeave
+          ? formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(unpaidLeave.unpaidDays.toString()))
+          : "0",
       };
     });
   }
@@ -282,6 +306,8 @@ export class PrismaPayrollRepository implements PayrollRepository {
             jobTitleSnapshot: data.jobTitleSnapshot,
             employmentTypeSnapshot: data.employmentTypeSnapshot,
             eligibleDays: data.eligibleDays,
+            unpaidLeaveDays: data.unpaidLeaveDays,
+            paidDays: data.paidDays,
             calendarDaysInMonth: data.calendarDaysInMonth,
             currencyCode: data.currencyCode,
             appliedFxRate: data.appliedFxRate,
@@ -335,6 +361,8 @@ export class PrismaPayrollRepository implements PayrollRepository {
           jobTitleSnapshot: data.jobTitleSnapshot,
           employmentTypeSnapshot: data.employmentTypeSnapshot,
           eligibleDays: data.eligibleDays,
+          unpaidLeaveDays: data.unpaidLeaveDays,
+          paidDays: data.paidDays,
           calendarDaysInMonth: data.calendarDaysInMonth,
           currencyCode: data.currencyCode,
           appliedFxRate: data.appliedFxRate,
@@ -419,6 +447,24 @@ export class PrismaPayrollRepository implements PayrollRepository {
   async findById(id: string): Promise<PayrollRecord | null> {
     const row = await this.database.payrollRecord.findUnique({
       where: { id },
+      include: { components: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
+    });
+    return row ? mapFull(row) : null;
+  }
+
+  async findRecordByEmployeeAndPeriod(
+    employeeId: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<PayrollRecord | null> {
+    const row = await this.database.payrollRecord.findUnique({
+      where: {
+        employeeId_periodYear_periodMonth: {
+          employeeId,
+          periodYear,
+          periodMonth,
+        },
+      },
       include: { components: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
     });
     return row ? mapFull(row) : null;
@@ -515,6 +561,287 @@ export class PrismaPayrollRepository implements PayrollRepository {
         alreadyFinalizedCount,
         records: rows.map(mapSummary),
       };
+    });
+  }
+
+  async upsertUnpaidLeave(data: {
+    employeeId: string;
+    periodYear: number;
+    periodMonth: number;
+    unpaidDays: string;
+    reason: string | null;
+  }): Promise<UnpaidLeaveRecord> {
+    const row = await this.database.unpaidLeaveRecord.upsert({
+      where: {
+        employeeId_periodYear_periodMonth: {
+          employeeId: data.employeeId,
+          periodYear: data.periodYear,
+          periodMonth: data.periodMonth,
+        },
+      },
+      create: {
+        employeeId: data.employeeId,
+        periodYear: data.periodYear,
+        periodMonth: data.periodMonth,
+        unpaidDays: data.unpaidDays,
+        reason: data.reason,
+      },
+      update: {
+        unpaidDays: data.unpaidDays,
+        reason: data.reason,
+      },
+      include: {
+        employee: { select: { employeeCode: true, fullName: true } },
+      },
+    });
+    return {
+      id: row.id,
+      employeeId: row.employeeId,
+      employeeCode: row.employee.employeeCode,
+      employeeName: row.employee.fullName,
+      periodYear: row.periodYear,
+      periodMonth: row.periodMonth,
+      unpaidDays: formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(row.unpaidDays.toString())),
+      reason: row.reason,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async deleteUnpaidLeave(employeeId: string, periodYear: number, periodMonth: number): Promise<boolean> {
+    const result = await this.database.unpaidLeaveRecord.deleteMany({
+      where: { employeeId, periodYear, periodMonth },
+    });
+    return result.count > 0;
+  }
+
+  async listUnpaidLeaves(query: ListUnpaidLeaveQuery): Promise<ListUnpaidLeaveResult> {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const where: Prisma.UnpaidLeaveRecordWhereInput = {
+      ...(query.periodYear !== undefined ? { periodYear: query.periodYear } : {}),
+      ...(query.periodMonth !== undefined ? { periodMonth: query.periodMonth } : {}),
+      ...(query.employeeId !== undefined ? { employeeId: query.employeeId } : {}),
+      ...(query.search
+        ? {
+            employee: {
+              OR: [
+                { fullName: { contains: query.search, mode: "insensitive" } },
+                { employeeCode: { contains: query.search, mode: "insensitive" } },
+              ],
+            },
+          }
+        : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.database.unpaidLeaveRecord.findMany({
+        where,
+        orderBy: [{ periodYear: "desc" }, { periodMonth: "desc" }, { employee: { employeeCode: "asc" } }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          employee: { select: { employeeCode: true, fullName: true } },
+        },
+      }),
+      this.database.unpaidLeaveRecord.count({ where }),
+    ]);
+
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        employeeId: row.employeeId,
+        employeeCode: row.employee.employeeCode,
+        employeeName: row.employee.fullName,
+        periodYear: row.periodYear,
+        periodMonth: row.periodMonth,
+        unpaidDays: formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(row.unpaidDays.toString())),
+        reason: row.reason,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+      total,
+      page,
+      pageSize,
+    };
+  }
+
+  async upsertUnpaidLeaveEntriesAndSyncMonths(data: {
+    employeeId: string;
+    entries: Array<{
+      leaveDate: string;
+      periodYear: number;
+      periodMonth: number;
+      leavePortion: string;
+      reason: string | null;
+    }>;
+  }): Promise<UnpaidLeaveEntry[]> {
+    return this.runInTransaction(async (db) => {
+      const saved: UnpaidLeaveEntry[] = [];
+      const affectedMonths = new Map<string, { periodYear: number; periodMonth: number }>();
+
+      for (const entry of data.entries) {
+        affectedMonths.set(`${entry.periodYear}-${entry.periodMonth}`, {
+          periodYear: entry.periodYear,
+          periodMonth: entry.periodMonth,
+        });
+        const leaveDateUtc = toUtcDate(entry.leaveDate);
+        const row = await db.unpaidLeaveEntry.upsert({
+          where: {
+            employeeId_leaveDate: {
+              employeeId: data.employeeId,
+              leaveDate: leaveDateUtc,
+            },
+          },
+          create: {
+            employeeId: data.employeeId,
+            leaveDate: leaveDateUtc,
+            periodYear: entry.periodYear,
+            periodMonth: entry.periodMonth,
+            leavePortion: entry.leavePortion,
+            reason: entry.reason,
+          },
+          update: {
+            leavePortion: entry.leavePortion,
+            reason: entry.reason,
+          },
+          include: {
+            employee: { select: { employeeCode: true, fullName: true } },
+          },
+        });
+        saved.push({
+          id: row.id,
+          employeeId: row.employeeId,
+          employeeCode: row.employee.employeeCode,
+          employeeName: row.employee.fullName,
+          leaveDate: toIsoDate(row.leaveDate),
+          periodYear: row.periodYear,
+          periodMonth: row.periodMonth,
+          leavePortion: formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(row.leavePortion.toString())),
+          reason: row.reason,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        });
+      }
+
+      for (const month of affectedMonths.values()) {
+        await this.syncMonthSummary(db, data.employeeId, month.periodYear, month.periodMonth);
+      }
+
+      return saved;
+    });
+  }
+
+  async deleteUnpaidLeaveEntryAndSyncMonth(
+    employeeId: string,
+    leaveDate: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<boolean> {
+    return this.runInTransaction(async (db) => {
+      const result = await db.unpaidLeaveEntry.deleteMany({
+        where: { employeeId, leaveDate: toUtcDate(leaveDate) },
+      });
+      if (result.count === 0) {
+        return false;
+      }
+      await this.syncMonthSummary(db, employeeId, periodYear, periodMonth);
+      return true;
+    });
+  }
+
+  async listUnpaidLeaveEntries(query: ListUnpaidLeaveEntriesQuery): Promise<ListUnpaidLeaveEntriesResult> {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const where: Prisma.UnpaidLeaveEntryWhereInput = {
+      ...(query.periodYear !== undefined ? { periodYear: query.periodYear } : {}),
+      ...(query.periodMonth !== undefined ? { periodMonth: query.periodMonth } : {}),
+      ...(query.employeeId !== undefined ? { employeeId: query.employeeId } : {}),
+      ...(query.search
+        ? {
+            employee: {
+              OR: [
+                { fullName: { contains: query.search, mode: "insensitive" } },
+                { employeeCode: { contains: query.search, mode: "insensitive" } },
+              ],
+            },
+          }
+        : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.database.unpaidLeaveEntry.findMany({
+        where,
+        orderBy: [{ leaveDate: "asc" }, { employee: { employeeCode: "asc" } }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          employee: { select: { employeeCode: true, fullName: true } },
+        },
+      }),
+      this.database.unpaidLeaveEntry.count({ where }),
+    ]);
+
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        employeeId: row.employeeId,
+        employeeCode: row.employee.employeeCode,
+        employeeName: row.employee.fullName,
+        leaveDate: toIsoDate(row.leaveDate),
+        periodYear: row.periodYear,
+        periodMonth: row.periodMonth,
+        leavePortion: formatHalfDayUnits(parseUnpaidLeaveHalfDayUnits(row.leavePortion.toString())),
+        reason: row.reason,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+      total,
+      page,
+      pageSize,
+    };
+  }
+
+  private async syncMonthSummary(
+    db: PayrollDatabaseClient,
+    employeeId: string,
+    periodYear: number,
+    periodMonth: number,
+  ): Promise<void> {
+    const monthEntries = await db.unpaidLeaveEntry.findMany({
+      where: { employeeId, periodYear, periodMonth },
+      orderBy: [{ leaveDate: "asc" }],
+    });
+    const totalUnits = monthEntries.reduce(
+      (sum, entry) => sum + parseUnpaidLeaveHalfDayUnits(entry.leavePortion.toString()),
+      0n,
+    );
+    if (totalUnits === 0n) {
+      await db.unpaidLeaveRecord.deleteMany({
+        where: { employeeId, periodYear, periodMonth },
+      });
+      return;
+    }
+    const latestReason = monthEntries[monthEntries.length - 1]?.reason ?? null;
+    await db.unpaidLeaveRecord.upsert({
+      where: {
+        employeeId_periodYear_periodMonth: {
+          employeeId,
+          periodYear,
+          periodMonth,
+        },
+      },
+      create: {
+        employeeId,
+        periodYear,
+        periodMonth,
+        unpaidDays: formatHalfDayUnits(totalUnits),
+        reason: latestReason,
+      },
+      update: {
+        unpaidDays: formatHalfDayUnits(totalUnits),
+        reason: latestReason,
+      },
     });
   }
 }

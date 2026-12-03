@@ -1131,6 +1131,97 @@
         }
       }
     },
+    "/unpaid-leaves": {
+      "get": {
+        "operationId": "listUnpaidLeaves",
+        "summary": "List and filter monthly unpaid leave records",
+        "parameters": [
+          { "name": "periodYear", "in": "query", "schema": { "type": "integer", "minimum": 2000, "maximum": 2100 } },
+          { "name": "periodMonth", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 12 } },
+          { "name": "employeeId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated unpaid leave records",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UnpaidLeaveListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/unpaid-leave-entries": {
+      "get": {
+        "operationId": "listUnpaidLeaveEntries",
+        "summary": "List and filter individual unpaid leave date entries",
+        "parameters": [
+          { "name": "periodYear", "in": "query", "schema": { "type": "integer", "minimum": 2000, "maximum": 2100 } },
+          { "name": "periodMonth", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 12 } },
+          { "name": "employeeId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated individual unpaid leave date entries",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UnpaidLeaveListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/unpaid-leaves": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "post": {
+        "operationId": "recordEmployeeUnpaidLeaveDates",
+        "summary": "Record single-day (0.5 or 1) or multi-day (1 per day) unpaid leave dates for unfinalized periods and recalculate drafts",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecordUnpaidLeaveDatesRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Unpaid leave date entries saved and monthly totals synchronized",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UnpaidLeaveResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/PayrollConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/employees/{employeeId}/unpaid-leave-entries/{leaveDate}": {
+      "parameters": [
+        { "name": "employeeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+        { "name": "leaveDate", "in": "path", "required": true, "schema": { "type": "string", "format": "date" } }
+      ],
+      "delete": {
+        "operationId": "deleteEmployeeUnpaidLeaveEntry",
+        "summary": "Remove a recorded unpaid leave date entry for an unfinalized period and recalculate existing draft",
+        "responses": {
+          "200": {
+            "description": "Unpaid leave date entry deleted",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/PayrollConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/analytics/salary": {
       "get": {
         "operationId": "getSalaryAnalytics",
@@ -1789,6 +1880,19 @@
       "PayrollListResponse": { "type": "object" },
       "GeneratePayrollResponse": { "type": "object" },
       "BulkFinalizePayrollResponse": { "type": "object" },
+      "RecordUnpaidLeaveDatesRequest": {
+        "type": "object",
+        "required": ["startDate"],
+        "additionalProperties": false,
+        "properties": {
+          "startDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "endDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "leavePortion": { "type": ["string", "number"], "enum": ["0.5", "1", 0.5, 1] },
+          "reason": { "type": ["string", "null"], "maxLength": 255 }
+        }
+      },
+      "UnpaidLeaveResponse": { "type": "object" },
+      "UnpaidLeaveListResponse": { "type": "object" },
       "SalaryAnalyticsResponse": { "type": "object" }
     },
     "responses": {
