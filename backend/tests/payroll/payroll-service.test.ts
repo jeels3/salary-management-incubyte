@@ -81,67 +81,39 @@ describe("Payroll batch generation", () => {
     expect(new Set(result.records.map((record) => record.calculatedAt))).toEqual(new Set([calculatedAt.toISOString()]));
   });
 
-  it("settles in-flight saves before failing, stops later batches and allows a safe retry", async () => {
+  it("keeps committed pages and retries when a later write batch fails", async () => {
     const repository = new InMemoryPayrollRepository();
-    repository.contexts.push(...Array.from({ length: 205 }, (_, index) => createPayrollContext(index)));
+    repository.contexts.push(...Array.from({ length: 405 }, (_, index) => createPayrollContext(index)));
     const findContexts = vi.spyOn(repository, "findEligibleContextsForPeriod");
-    const save = repository.upsertDraftRecord.bind(repository);
+    const save = repository.upsertDraftRecords.bind(repository);
     const failure = new Error("Synthetic persistence failure");
-    let activeSaves = 0;
-    const saveSpy = vi.spyOn(repository, "upsertDraftRecord").mockImplementation(async (data) => {
-      if (data.employeeId === repository.contexts[0]!.employee.id) { throw failure; }
-      activeSaves += 1;
-      try {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        return await save(data);
-      } finally {
-        activeSaves -= 1;
-      }
-    });
+    const writeBatch = vi.spyOn(repository, "upsertDraftRecords")
+      .mockImplementationOnce(save)
+      .mockRejectedValueOnce(failure);
     const payroll = new PayrollService(repository, () => calculatedAt);
 
-    try {
-      await expect(payroll.generate(generationInput)).rejects.toBe(failure);
-      expect(activeSaves).toBe(0);
-      expect(findContexts).toHaveBeenCalledTimes(1);
-      expect(repository.records).toHaveLength(4);
-    } finally {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      saveSpy.mockRestore();
-    }
+    await expect(payroll.generate(generationInput)).rejects.toBe(failure);
+    expect(findContexts).toHaveBeenCalledTimes(2);
+    expect(repository.records).toHaveLength(200);
+    writeBatch.mockRestore();
 
     const retry = await payroll.generate(generationInput);
 
-    expect(retry.createdCount).toBe(201);
-    expect(retry.recalculatedCount).toBe(4);
-    expect(repository.records).toHaveLength(205);
+    expect(retry.createdCount).toBe(205);
+    expect(retry.recalculatedCount).toBe(200);
+    expect(repository.records).toHaveLength(405);
   });
 
-  it("processes at most five employees concurrently", async () => {
+  it("submits multiple calculated payrolls in one repository write", async () => {
     const repository = new InMemoryPayrollRepository();
-    repository.contexts.push(...Array.from({ length: 12 }, (_, index) => createPayrollContext(index)));
-    const save = repository.upsertDraftRecord.bind(repository);
-    let activeSaves = 0;
-    let maximumActiveSaves = 0;
-    vi.spyOn(repository, "upsertDraftRecord").mockImplementation(async (data) => {
-      activeSaves += 1;
-      maximumActiveSaves = Math.max(maximumActiveSaves, activeSaves);
-      try {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        return await save(data);
-      } finally {
-        activeSaves -= 1;
-      }
-    });
+    repository.contexts.push(createPayrollContext(1), createPayrollContext(2));
+    const writeBatch = vi.spyOn(repository, "upsertDraftRecords");
 
     const result = await new PayrollService(repository, () => calculatedAt).generate(generationInput);
 
-    expect(result.createdCount).toBe(12);
-    expect(maximumActiveSaves).toBe(5);
-    expect(activeSaves).toBe(0);
-    expect(result.records.map((record) => record.employeeCodeSnapshot)).toEqual(
-      repository.contexts.map((context) => context.employee.employeeCode),
-    );
+    expect(result.createdCount).toBe(2);
+    expect(writeBatch).toHaveBeenCalledTimes(1);
+    expect(writeBatch.mock.calls[0]?.[0]).toHaveLength(2);
   });
 
   it("reads employee contexts in bounded batches and generates every employee once", async () => {

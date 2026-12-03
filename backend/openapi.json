@@ -1574,7 +1574,7 @@
       "post": {
         "operationId": "generateMonthlyPayroll",
         "summary": "Manually generate or recalculate draft monthly payroll with proration",
-        "description": "Returns the existing generation summary after batched asynchronous processing completes. If generation fails, completed employee records remain committed; retrying recalculates drafts and skips finalized records.",
+        "description": "Returns the generation summary after all pages are processed. Each page of eligible drafts is saved atomically. If a write fails, earlier committed pages remain saved. Retrying recalculates drafts and skips finalized records.",
         "requestBody": {
           "required": true,
           "content": {

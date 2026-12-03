@@ -20,6 +20,7 @@ import {
 import type {
   PayrollEligibleEmployeeContext,
   PayrollRepository,
+  SavePayrollRecordData,
 } from "../domain/payroll.repository.js";
 import type {
   BulkFinalizePayrollInput,
@@ -46,7 +47,6 @@ import type {
 } from "../domain/payroll.types.js";
 
 const PAYROLL_CONTEXT_BATCH_SIZE = 200;
-const PAYROLL_PROCESSING_CONCURRENCY = 5;
 
 export class PayrollService {
   constructor(
@@ -88,33 +88,39 @@ export class PayrollService {
         for (const [code, rate] of rates) { ratesByCurrency.set(code, rate); }
       }
 
-      for (let offset = 0; offset < contexts.length; offset += PAYROLL_PROCESSING_CONCURRENCY) {
-        const outcomes = await Promise.allSettled(contexts
-          .slice(offset, offset + PAYROLL_PROCESSING_CONCURRENCY)
-          .map((context) => this.processContext({
-            context,
-            periodYear: input.periodYear,
-            periodMonth: input.periodMonth,
-            periodStart,
-            periodEnd,
-            calendarDaysInMonth,
-            paydayDay: input.paydayDay,
-            paydayDate,
-            calculatedAt,
-            ratesByCurrency,
-          })));
-        for (const result of outcomes) {
-          if (result.status === "rejected") { throw result.reason; }
-          const outcome = result.value;
-          if (outcome.type === "skipped") {
-            skipped.push(outcome.skipped);
-          } else {
-            if (outcome.action === "created") { createdCount += 1; }
-            else { recalculatedCount += 1; }
-            records.push(outcome.record);
-          }
+      const drafts: SavePayrollRecordData[] = [];
+      for (const context of contexts) {
+        const outcome = this.prepareDraft({
+          context,
+          periodYear: input.periodYear,
+          periodMonth: input.periodMonth,
+          periodStart,
+          periodEnd,
+          calendarDaysInMonth,
+          paydayDay: input.paydayDay,
+          paydayDate,
+          calculatedAt,
+          ratesByCurrency,
+        });
+        if (outcome.type === "skipped") { skipped.push(outcome.skipped); }
+        else { drafts.push(outcome.data); }
+      }
+
+      const savedDrafts = drafts.length > 0 ? await this.repository.upsertDraftRecords(drafts) : [];
+      for (const outcome of savedDrafts) {
+        if (outcome.action === "already_finalized") {
+          skipped.push({
+            employeeId: outcome.employeeId,
+            employeeCode: outcome.employeeCode,
+            reason: "ALREADY_FINALIZED",
+          });
+        } else {
+          if (outcome.action === "created") { createdCount += 1; }
+          else { recalculatedCount += 1; }
+          records.push(outcome.record);
         }
       }
+
       if (contexts.length < PAYROLL_CONTEXT_BATCH_SIZE) { break; }
       afterEmployeeId = contexts[contexts.length - 1]!.employee.id;
     }
@@ -824,7 +830,7 @@ export class PayrollService {
     return candidates;
   }
 
-  private async processContext(params: {
+  private prepareDraft(params: {
     context: PayrollEligibleEmployeeContext;
     periodYear: number;
     periodMonth: number;
@@ -835,10 +841,7 @@ export class PayrollService {
     paydayDate: string;
     calculatedAt: Date;
     ratesByCurrency: Map<string, { id: string; ratePerUsd: string }>;
-  }): Promise<
-    | { type: "skipped"; skipped: SkippedPayrollEmployee }
-    | { type: "saved"; action: "created" | "recalculated"; record: PayrollRecordSummary }
-  > {
+  }): { type: "skipped"; skipped: SkippedPayrollEmployee } | { type: "draft"; data: SavePayrollRecordData } {
     const { context, periodYear, periodMonth, periodStart, periodEnd, calendarDaysInMonth } = params;
     if (!context.employmentPeriod) {
       return {
@@ -914,7 +917,7 @@ export class PayrollService {
       throw error;
     }
 
-    const saved = await this.repository.upsertDraftRecord({
+    return { type: "draft", data: {
       employeeId: context.employee.id,
       employmentPeriodId: context.employmentPeriod.id,
       salaryStructureId: context.salaryStructure.id,
@@ -947,19 +950,6 @@ export class PayrollService {
       ctcUsd: calculated.ctcUsd,
       calculatedAt: params.calculatedAt,
       components: calculated.components,
-    });
-
-    if (saved.action === "already_finalized") {
-      return {
-        type: "skipped",
-        skipped: {
-          employeeId: context.employee.id,
-          employeeCode: context.employee.employeeCode,
-          reason: "ALREADY_FINALIZED",
-        },
-      };
-    }
-
-    return { type: "saved", action: saved.action, record: saved.record };
+    } };
   }
 }

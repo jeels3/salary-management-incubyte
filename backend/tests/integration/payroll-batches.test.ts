@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { seedCurrencies } from "../../prisma/seed.js";
 import { createDatabase } from "../../src/db.js";
-import { createPayrollService } from "../../src/payroll/payroll.js";
+import { PayrollService } from "../../src/payroll/application/payroll.service.js";
+import { PrismaPayrollRepository } from "../../src/payroll/infrastructure/prisma-payroll.repository.js";
 
 it("generates across PostgreSQL batches and retries without duplicating or changing finalized payroll", async () => {
   const connectionString = process.env.TEST_DATABASE_URL;
@@ -35,7 +36,8 @@ it("generates across PostgreSQL batches and retries without duplicating or chang
       category: "EARNING" as const, calculationType: "FIXED" as const, isProratable: true,
       value: "3000.00", sortOrder: 0,
     })) });
-    const payroll = createPayrollService(database);
+    const repository = new PrismaPayrollRepository(database);
+    const payroll = new PayrollService(repository);
     const input = { periodYear: 2026, periodMonth: 4, paydayDay: 5, employeeIds };
 
     const generated = await payroll.generate(input);
@@ -50,6 +52,29 @@ it("generates across PostgreSQL batches and retries without duplicating or chang
     await database.salaryStructureComponent.updateMany({
       where: { salaryStructureId: { in: structureIds } }, data: { value: "6000.00" },
     });
+
+    const saveBatch = repository.upsertDraftRecords.bind(repository);
+    const writeBatch = vi.spyOn(repository, "upsertDraftRecords").mockImplementationOnce((drafts) => {
+      const invalidBatch = drafts.map((draft) => draft.employeeId === finalized.employeeId ? draft : {
+        ...draft, components: [...draft.components, draft.components[0]!],
+      });
+      return saveBatch(invalidBatch);
+    });
+
+    try {
+      await expect(payroll.generate(input)).rejects.toMatchObject({ code: "P2002" });
+    } finally {
+      writeBatch.mockRestore();
+    }
+    const rolledBackDrafts = await database.payrollRecord.findMany({
+      where: { employeeId: { in: employeeIds }, status: "DRAFT" },
+      include: { components: true },
+    });
+    expect(rolledBackDrafts).toHaveLength(200);
+    for (const draft of rolledBackDrafts) {
+      expect(draft.netAmount.toString()).toBe("3000");
+      expect(draft.components.map((component) => component.calculatedAmount.toString())).toEqual(["3000"]);
+    }
 
     const retry = await payroll.generate(input);
 

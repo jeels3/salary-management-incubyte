@@ -89,6 +89,10 @@ export type UpsertDraftResult =
   | { action: "created" | "recalculated"; record: PayrollRecordSummary }
   | { action: "already_finalized"; record: PayrollRecordSummary };
 
+export type BulkDraftResult =
+  | { action: "created" | "recalculated"; record: PayrollRecordSummary }
+  | { action: "already_finalized"; employeeId: string; employeeCode: string };
+
 export type FinalizePayrollResult =
   | { status: "finalized"; record: PayrollRecord }
   | { status: "already_finalized"; record: PayrollRecord }
@@ -115,6 +119,7 @@ export interface PayrollRepository {
     currencyCodes: string[],
     periodEnd: string,
   ): Promise<Map<string, { id: string; ratePerUsd: string }>>;
+  upsertDraftRecords(records: readonly SavePayrollRecordData[]): Promise<BulkDraftResult[]>;
   upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
   list(query: ListPayrollQuery): Promise<ListPayrollResult>;
   findById(id: string): Promise<PayrollRecord | null>;

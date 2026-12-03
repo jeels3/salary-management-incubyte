@@ -47,7 +47,7 @@ flowchart LR
 
 1. **Substring Search (`pg_trgm`)**:
    - `employees.full_name` and `employees.employee_code` are indexed with GIN trigram indexes (`idx_employees_full_name_trgm`, `idx_employees_code_trgm`) alongside composite B-tree indexes (`[status, country, department, employmentType]`) for fast paginated directory filtering.
-2. **Bounded Asynchronous Payroll Batching**:
-   - `PayrollService.generate` paginates eligible employee contexts in cursor batches (`PAYROLL_CONTEXT_BATCH_SIZE = 200`, `afterEmployeeId`) and processes each batch with bounded concurrency (`PAYROLL_PROCESSING_CONCURRENCY = 5`) to avoid connection-pool exhaustion or memory spikes across 10,000 employees.
+2. **Paginated Payroll Generation and Bulk Writes**:
+   - `PayrollService.generate` loads up to 200 eligible employee contexts at a time using an employee ID cursor. It calculates each draft independently and sends the page's results to PostgreSQL in one write transaction. A draft-only conflict condition and component writes in the same transaction preserve finalized records and support retries after partially completed runs.
 3. **Database-Side Analytics**:
    - `PrismaAnalyticsRepository` computes headcount, totals, averages, medians, min/max, 5-band distributions, monthly trends, and component/country/department breakdowns directly in PostgreSQL over indexed `FINALIZED` snapshots.

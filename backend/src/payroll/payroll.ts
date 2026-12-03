@@ -6,6 +6,7 @@ import { PrismaPayrollRepository } from "./infrastructure/prisma-payroll.reposit
 export function createPayrollService(
   database: Pick<
     PrismaClient,
+    | "$queryRaw"
     | "employee"
     | "employmentPeriod"
     | "salaryStructure"

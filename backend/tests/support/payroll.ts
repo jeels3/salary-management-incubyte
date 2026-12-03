@@ -93,6 +93,15 @@ export class InMemoryPayrollRepository implements PayrollRepository {
     return result;
   }
 
+  async upsertDraftRecords(records: readonly SavePayrollRecordData[]) {
+    return Promise.all(records.map(async (record) => {
+      const result = await this.upsertDraftRecord(record);
+      return result.action === "already_finalized"
+        ? { action: result.action, employeeId: record.employeeId, employeeCode: record.employeeCodeSnapshot }
+        : result;
+    }));
+  }
+
   async upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult> {
     const existing = this.records.find(
       (record) =>
