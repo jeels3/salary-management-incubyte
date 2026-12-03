@@ -3,7 +3,7 @@ import type { AnalyticsService } from "./analytics/application/analytics.service
 import { registerAnalyticsRoutes } from "./analytics/presentation/analytics.routes.js";
 import { registerAuthenticationRoutes } from "./auth/http/auth.routes.js";
 import type { AuthenticationServices } from "./auth/http/authentication.types.js";
-import { readSessionCookie } from "./auth/http/session-cookie.js";
+import { readAccessCookie } from "./auth/http/session-cookie.js";
 import { SessionError } from "./auth/services/session.service.js";
 import type { EmployeeService } from "./employees/application/employee.service.js";
 import { registerEmployeeRoutes } from "./employees/presentation/employee.routes.js";
@@ -31,6 +31,7 @@ export function buildApp(options: {
 } = {}) {
   const app = Fastify();
   app.decorateRequest("hrAccount", null);
+  app.decorateRequest("sessionId", null);
   app.decorateRequest("sessionToken", null);
   app.decorateRequest("sessionExpiresAt", null);
   app.setErrorHandler(handleApplicationError);
@@ -47,6 +48,7 @@ export function buildApp(options: {
     }
     const session = await options.authentication.sessions.authenticate(token);
     incoming.hrAccount = session.account;
+    incoming.sessionId = session.sessionId;
     incoming.sessionToken = token;
     incoming.sessionExpiresAt = session.expiresAt;
   });
@@ -84,13 +86,20 @@ export function buildApp(options: {
   return app;
 }
 
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const MAX_JWT_LENGTH = 4096;
+
 function extractSessionToken(authorizationHeader: string | undefined, cookieHeader: string | undefined): string | null {
   if (authorizationHeader !== undefined) {
-    const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorizationHeader);
-    return bearer ? bearer[1] : null;
+    const bearer = /^Bearer (\S+)$/i.exec(authorizationHeader);
+    if (!bearer) {
+      return null;
+    }
+    const candidate = bearer[1];
+    return candidate.length <= MAX_JWT_LENGTH && JWT_PATTERN.test(candidate) ? candidate : null;
   }
-  const cookieToken = readSessionCookie(cookieHeader);
-  if (cookieToken && /^[A-Za-z0-9_-]{43}$/.test(cookieToken)) {
+  const cookieToken = readAccessCookie(cookieHeader);
+  if (cookieToken && cookieToken.length <= MAX_JWT_LENGTH && JWT_PATTERN.test(cookieToken)) {
     return cookieToken;
   }
   return null;

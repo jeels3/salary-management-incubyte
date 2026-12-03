@@ -29,9 +29,10 @@ HTTP paths, request and response schemas, status codes and session transport mus
 
 - Anyone can register an HR account.
 - Passwords must have at least eight characters, including uppercase, lowercase, a number and a symbol.
-- Sessions last eight hours.
+- Sessions last eight hours (fixed absolute lifetime, no sliding renewal).
+- Authentication uses 15-minute EdDSA (`Ed25519`) JWT access tokens paired with rotating opaque refresh tokens and immediate session-family revocation on logout or token reuse.
 
-These decisions were supplied by the user during this task. The bearer transport is an implementation decision documented below before route implementation.
+These decisions were supplied by the user during implementation. The JWT + rotating refresh transport replaces the earlier opaque-only bearer design.
 
 ## Backend HTTP contract
 
@@ -40,14 +41,16 @@ Send JSON credentials as `{ "email": "hr@example.test", "password": "HrPass1!" }
 | Method and path | Access | Success | Failures |
 | --- | --- | --- | --- |
 | POST /auth/register | Public | 201, `{ "data": { "id": "uuid", "email": "hr@example.test" } }` | 400 invalid input or password policy; 409 duplicate email |
-| POST /auth/login | Public | 200, `{ "data": { "account": { "id": "uuid", "email": "hr@example.test" }, "token": "opaque-token", "expiresAt": "ISO-8601" } }` | 400 malformed request; 401 invalid credentials |
-| GET /auth/me | Bearer session | 200, `{ "data": { "id": "uuid", "email": "hr@example.test" } }` | 401 missing, invalid, expired or revoked session |
-| POST /auth/logout | Bearer session | 204, empty body; current session revoked | 401 missing, invalid, expired or revoked session |
+| POST /auth/login | Public | 200, `{ "data": { "account": { "id": "uuid", "email": "hr@example.test" }, "token": "jwt", "refreshToken": "opaque-token", "accessExpiresAt": "ISO-8601", "expiresAt": "ISO-8601" } }` | 400 malformed request; 401 invalid credentials |
+| POST /auth/refresh | Public (refresh cookie or body) | 200, `{ "data": { "account": { "id": "uuid", "email": "hr@example.test" }, "token": "jwt", "refreshToken": "opaque-token", "accessExpiresAt": "ISO-8601", "expiresAt": "ISO-8601" } }` | 400 malformed request; 401 missing, invalid, expired, reused or revoked refresh token |
+| GET /auth/me | Bearer/cookie JWT session | 200, `{ "data": { "id": "uuid", "email": "hr@example.test" } }` | 401 missing, invalid, expired or revoked session |
+| GET /auth/session | Bearer/cookie JWT session | 200, `{ "data": { "account": { "id": "uuid", "email": "hr@example.test" }, "expiresAt": "ISO-8601" } }` | 401 missing, invalid, expired or revoked session |
+| POST /auth/logout | Bearer/cookie JWT session or refresh cookie/body | 204, empty body; current session family revoked | 401 missing, invalid, expired or revoked session |
 | GET /health | Public | 200, existing health response | No database information returned |
 
-Errors use `{ "error": { "code": "ERROR_CODE", "message": "Public error message" } }`. Unexpected errors return 500 with a generic message. Authentication responses use `Cache-Control: no-store`. Protected responses include no password hash or token hash. Invalid login uses the same error for an unknown email and incorrect password.
+Errors use `{ "error": { "code": "ERROR_CODE", "message": "Public error message" } }`. Unexpected errors return 500 with a generic message. Authentication responses use `Cache-Control: no-store`. Protected responses include no password hash or refresh token hash. Invalid login uses the same error for an unknown email and incorrect password.
 
-Use `Authorization: Bearer <token>` or the `acme_session` `HttpOnly` cookie (`SameSite=Lax; Path=/; Max-Age=28800`, plus `Secure` over HTTPS / production) for protected requests. `POST /auth/login` sets the `acme_session` cookie alongside the login response; `GET /auth/session` returns `{ "data": { "account": { "id": "uuid", "email": "hr@example.test" }, "expiresAt": "ISO-8601" } }` for restoring browser state on reload; `POST /auth/logout` revokes the session and clears the cookie (`Max-Age=0`). Tokens are 32 random bytes encoded as base64url; only their SHA-256 hash is persisted. Expiry is fixed at eight hours after login, with no sliding renewal. At the exact expiry instant the token is invalid. Logout revokes only the presented session. The token must not appear in URLs or logs.
+Use `Authorization: Bearer <jwt>` or the `acme_access` `HttpOnly` cookie (`SameSite=Lax; Path=/; Max-Age=900`, plus `Secure` over HTTPS / production) for protected requests. `POST /auth/login` and `POST /auth/refresh` set both `acme_access` and `acme_refresh` (`HttpOnly; SameSite=Lax; Path=/; Max-Age=28800`) cookies alongside the JSON response. Access tokens are EdDSA (`Ed25519`) JWTs carrying `sub`, `email`, `sid`, `jti`, `iss`, `aud`, `iat`, and `exp` (15 minutes, capped at the 8-hour session expiry). Refresh tokens are 32 random bytes encoded as base64url; only their SHA-256 hash is persisted in PostgreSQL. Reusing a previously rotated refresh token revokes the entire session family (`sid`), immediately invalidating all access JWTs and refresh tokens for that login. Logout revokes only the presented session family and clears both cookies (`Max-Age=0`). Tokens must not appear in URLs or logs.
 
 All routes except the exact public routes above require authentication by default, including future salary APIs. An authenticated request for an unimplemented route still returns 404. This work implements the backend flow; the repository has no React application yet.
 

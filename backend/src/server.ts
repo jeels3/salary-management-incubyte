@@ -1,7 +1,8 @@
 import "dotenv/config";
+import { z } from "zod";
 import { createAnalyticsService } from "./analytics/analytics.js";
 import { buildApp } from "./app.js";
-import { createAuthenticationServices } from "./auth/authentication.js";
+import { createAuthenticationServices, type JwtConfig } from "./auth/authentication.js";
 import { createDatabase } from "./db.js";
 import { createEmployeeService } from "./employees/employees.js";
 import { createFxService } from "./fx/fx.js";
@@ -10,13 +11,41 @@ import { createSalaryComponentService } from "./salary-components/salary-compone
 import { createSalaryStructureService } from "./salary-structures/salary-structures.js";
 import { createSalaryTemplateService } from "./salary-templates/salary-templates.js";
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
-  throw new Error("DATABASE_URL is required");
+const envSchema = z.object({
+  DATABASE_URL: z.string().min(1),
+  PORT: z.coerce.number().int().positive().default(3000),
+  NODE_ENV: z.string().optional(),
+  JWT_ISSUER: z.string().trim().min(1).default("acme-salary-api"),
+  JWT_AUDIENCE: z.string().trim().min(1).default("acme-salary-web"),
+  JWT_KEY_ID: z.string().trim().min(1).default("acme-ed25519-1"),
+  JWT_PRIVATE_KEY: z.string().trim().min(1).optional(),
+  JWT_PUBLIC_KEY: z.string().trim().min(1).optional(),
+});
+
+function resolveJwtConfig(env: z.infer<typeof envSchema>): JwtConfig | undefined {
+  if (env.JWT_PRIVATE_KEY && env.JWT_PUBLIC_KEY) {
+    return {
+      privateKeyPem: env.JWT_PRIVATE_KEY,
+      publicKeyPem: env.JWT_PUBLIC_KEY,
+      keyId: env.JWT_KEY_ID,
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE,
+    };
+  }
+  if (env.JWT_PRIVATE_KEY || env.JWT_PUBLIC_KEY) {
+    throw new Error("Both JWT_PRIVATE_KEY and JWT_PUBLIC_KEY must be provided");
+  }
+  if (env.NODE_ENV === "production") {
+    throw new Error("JWT_PRIVATE_KEY and JWT_PUBLIC_KEY are required in production");
+  }
+  return undefined;
 }
-const database = createDatabase(connectionString);
+
+const env = envSchema.parse(process.env);
+const jwtConfig = resolveJwtConfig(env);
+const database = createDatabase(env.DATABASE_URL);
 const app = buildApp({
-  authentication: createAuthenticationServices(database),
+  authentication: createAuthenticationServices(database, undefined, jwtConfig),
   employees: createEmployeeService(database),
   salaryComponents: createSalaryComponentService(database),
   salaryTemplates: createSalaryTemplateService(database),
@@ -30,7 +59,7 @@ process.once("SIGINT", () => { void app.close(); });
 process.once("SIGTERM", () => { void app.close(); });
 
 try {
-  await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 3000) });
+  await app.listen({ host: "127.0.0.1", port: env.PORT });
 } catch {
   console.error("Server startup failed");
   await app.close();

@@ -1,9 +1,11 @@
 import type { FastifyRequest } from "fastify";
 
-const SESSION_COOKIE_NAME = "acme_session";
-const SESSION_MAX_AGE_SECONDS = 8 * 60 * 60;
+export const ACCESS_COOKIE_NAME = "acme_access";
+export const REFRESH_COOKIE_NAME = "acme_refresh";
+const ACCESS_MAX_AGE_SECONDS = 15 * 60;
+const REFRESH_MAX_AGE_SECONDS = 8 * 60 * 60;
 
-export function readSessionCookie(cookieHeader: string | undefined): string | null {
+function readNamedCookie(cookieHeader: string | undefined, targetName: string): string | null {
   if (!cookieHeader) {
     return null;
   }
@@ -13,12 +15,20 @@ export function readSessionCookie(cookieHeader: string | undefined): string | nu
       continue;
     }
     const name = part.slice(0, separatorIndex).trim();
-    if (name === SESSION_COOKIE_NAME) {
+    if (name === targetName) {
       const value = part.slice(separatorIndex + 1).trim();
       return value ? decodeURIComponent(value) : null;
     }
   }
   return null;
+}
+
+export function readAccessCookie(cookieHeader: string | undefined): string | null {
+  return readNamedCookie(cookieHeader, ACCESS_COOKIE_NAME);
+}
+
+export function readRefreshCookie(cookieHeader: string | undefined): string | null {
+  return readNamedCookie(cookieHeader, REFRESH_COOKIE_NAME);
 }
 
 export function shouldUseSecureCookie(request: Pick<FastifyRequest, "headers" | "protocol">): boolean {
@@ -32,9 +42,9 @@ export function shouldUseSecureCookie(request: Pick<FastifyRequest, "headers" | 
   return process.env.NODE_ENV === "production";
 }
 
-function formatSessionCookie(value: string, maxAgeSeconds: number, secure: boolean): string {
+function formatCookie(name: string, value: string, maxAgeSeconds: number, secure: boolean): string {
   const attributes = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    `${name}=${encodeURIComponent(value)}`,
     "HttpOnly",
     "SameSite=Lax",
     "Path=/",
@@ -46,10 +56,19 @@ function formatSessionCookie(value: string, maxAgeSeconds: number, secure: boole
   return attributes.join("; ");
 }
 
-export function buildSessionCookie(token: string, secure: boolean): string {
-  return formatSessionCookie(token, SESSION_MAX_AGE_SECONDS, secure);
+export function buildAuthCookies(
+  tokens: { accessToken: string; refreshToken: string },
+  secure: boolean,
+): string[] {
+  return [
+    formatCookie(ACCESS_COOKIE_NAME, tokens.accessToken, ACCESS_MAX_AGE_SECONDS, secure),
+    formatCookie(REFRESH_COOKIE_NAME, tokens.refreshToken, REFRESH_MAX_AGE_SECONDS, secure),
+  ];
 }
 
-export function buildClearedSessionCookie(secure: boolean): string {
-  return formatSessionCookie("", 0, secure);
+export function buildClearedAuthCookies(secure: boolean): string[] {
+  return [
+    formatCookie(ACCESS_COOKIE_NAME, "", 0, secure),
+    formatCookie(REFRESH_COOKIE_NAME, "", 0, secure),
+  ];
 }

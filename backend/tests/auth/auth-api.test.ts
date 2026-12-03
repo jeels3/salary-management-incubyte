@@ -84,7 +84,7 @@ describe("HR authentication API", () => {
       await app.close();
     }
   });
-  it("allows a valid bearer session and denies it at expiry (AC-09.3, AC-09.5)", async () => {
+  it("allows a valid bearer JWT, expires at 15 minutes, refreshes within 8 hours, and denies at the 8-hour cap (AC-09.3, AC-09.5)", async () => {
     const { authentication, setTime } = createTestAuthentication();
     const app = buildApp({ authentication });
     await app.ready();
@@ -100,15 +100,36 @@ describe("HR authentication API", () => {
       const missingRoute = await request(app.server).get("/employees").set("Authorization", authorization);
       expect(missingRoute.status).toBe(404);
       expect(missingRoute.body).toStrictEqual({ error: { code: "NOT_FOUND", message: "Route not found" } });
-      setTime("2026-12-02T07:59:59.999Z");
+
+      setTime("2026-12-02T00:14:59.999Z");
       await request(app.server).get("/auth/me").set("Authorization", authorization).expect(200);
-      setTime("2026-12-02T08:00:00Z");
+
+      setTime("2026-12-02T00:15:00Z");
       await request(app.server).get("/auth/me").set("Authorization", authorization).expect(401);
+
+      setTime("2026-12-02T07:55:00Z");
+      const refreshed = await request(app.server)
+        .post("/auth/refresh")
+        .send({ refreshToken: login.body.data.refreshToken })
+        .expect(200);
+      const refreshedAuthorization = `Bearer ${refreshed.body.data.token}`;
+      expect(refreshed.body.data.expiresAt).toBe("2026-12-02T08:00:00.000Z");
+      expect(refreshed.body.data.accessExpiresAt).toBe("2026-12-02T08:00:00.000Z");
+
+      setTime("2026-12-02T07:59:59.999Z");
+      await request(app.server).get("/auth/me").set("Authorization", refreshedAuthorization).expect(200);
+
+      setTime("2026-12-02T08:00:00Z");
+      await request(app.server).get("/auth/me").set("Authorization", refreshedAuthorization).expect(401);
+      await request(app.server)
+        .post("/auth/refresh")
+        .send({ refreshToken: refreshed.body.data.refreshToken })
+        .expect(401);
     } finally {
       await app.close();
     }
   });
-  it("logs in a registered HR account and returns an eight-hour bearer session (AC-09.1)", async () => {
+  it("logs in a registered HR account and returns an EdDSA JWT and eight-hour refresh session (AC-09.1)", async () => {
     const { authentication } = createTestAuthentication();
     const app = buildApp({ authentication });
     await app.ready();
@@ -122,7 +143,9 @@ describe("HR authentication API", () => {
       expect(response.body).toStrictEqual({
         data: {
           account: { id: "hr-user-1", email: "hr@example.test" },
-          token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+          token: expect.stringMatching(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
+          refreshToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+          accessExpiresAt: "2026-12-02T00:15:00.000Z",
           expiresAt: "2026-12-02T08:00:00.000Z",
         },
       });
@@ -203,7 +226,7 @@ describe("HR authentication API", () => {
     }
   });
 
-  it("sets an HttpOnly session cookie on login, authenticates with it, enforces expiry, and clears it on logout", async () => {
+  it("sets HttpOnly access and refresh cookies, rotates cookies on refresh, and clears both on logout", async () => {
     const { authentication, setTime } = createTestAuthentication();
     const app = buildApp({ authentication });
     await app.ready();
@@ -214,18 +237,25 @@ describe("HR authentication API", () => {
         .send({ email: "hr@example.test", password: "HrPass1!" }).expect(200);
 
       const setCookies = login.headers["set-cookie"] ?? [];
-      expect(setCookies).toHaveLength(1);
-      const sessionCookieHeader = setCookies[0];
-      expect(sessionCookieHeader).toContain(`acme_session=${login.body.data.token}`);
-      expect(sessionCookieHeader).toContain("HttpOnly");
-      expect(sessionCookieHeader).toContain("SameSite=Lax");
-      expect(sessionCookieHeader).toContain("Path=/");
-      expect(sessionCookieHeader).toContain("Max-Age=28800");
+      expect(setCookies).toHaveLength(2);
+      const accessCookieHeader = setCookies[0];
+      const refreshCookieHeader = setCookies[1];
+      expect(accessCookieHeader).toContain(`acme_access=${login.body.data.token}`);
+      expect(accessCookieHeader).toContain("HttpOnly");
+      expect(accessCookieHeader).toContain("SameSite=Lax");
+      expect(accessCookieHeader).toContain("Path=/");
+      expect(accessCookieHeader).toContain("Max-Age=900");
+      expect(refreshCookieHeader).toContain(`acme_refresh=${login.body.data.refreshToken}`);
+      expect(refreshCookieHeader).toContain("HttpOnly");
+      expect(refreshCookieHeader).toContain("SameSite=Lax");
+      expect(refreshCookieHeader).toContain("Path=/");
+      expect(refreshCookieHeader).toContain("Max-Age=28800");
 
-      const cookiePair = sessionCookieHeader.split(";")[0];
+      const accessCookiePair = accessCookieHeader.split(";")[0];
+      const refreshCookiePair = refreshCookieHeader.split(";")[0];
       const sessionResponse = await request(app.server)
         .get("/auth/session")
-        .set("Cookie", `other=1; ${cookiePair}`)
+        .set("Cookie", `other=1; ${accessCookiePair}`)
         .expect(200);
       expect(sessionResponse.body).toStrictEqual({
         data: {
@@ -234,22 +264,43 @@ describe("HR authentication API", () => {
         },
       });
 
-      await request(app.server).get("/auth/session").set("Cookie", "acme_session=invalid").expect(401);
+      await request(app.server).get("/auth/session").set("Cookie", "acme_access=invalid").expect(401);
 
-      setTime("2026-12-02T08:00:00Z");
-      await request(app.server).get("/auth/session").set("Cookie", cookiePair).expect(401);
+      setTime("2026-12-02T00:15:00Z");
+      await request(app.server).get("/auth/session").set("Cookie", accessCookiePair).expect(401);
+
+      const refreshed = await request(app.server)
+        .post("/auth/refresh")
+        .set("Cookie", refreshCookiePair)
+        .expect(200);
+      const rotatedCookies = refreshed.headers["set-cookie"] ?? [];
+      expect(rotatedCookies).toHaveLength(2);
+      const rotatedAccessPair = rotatedCookies[0].split(";")[0];
+
+      await request(app.server)
+        .post("/auth/refresh")
+        .set("Cookie", refreshCookiePair)
+        .expect(401);
+      await request(app.server).get("/auth/session").set("Cookie", rotatedAccessPair).expect(401);
 
       setTime("2026-12-02T01:00:00Z");
+      const secondLogin = await request(app.server).post("/auth/login")
+        .send({ email: "hr@example.test", password: "HrPass1!" }).expect(200);
+      const secondAccessPair = (secondLogin.headers["set-cookie"] ?? [])[0].split(";")[0];
+
       const logout = await request(app.server)
         .post("/auth/logout")
-        .set("Cookie", cookiePair)
+        .set("Cookie", secondAccessPair)
         .expect(204);
       const clearedCookies = logout.headers["set-cookie"] ?? [];
-      expect(clearedCookies).toHaveLength(1);
-      expect(clearedCookies[0]).toContain("acme_session=");
+      expect(clearedCookies).toHaveLength(2);
+      expect(clearedCookies[0]).toContain("acme_access=");
       expect(clearedCookies[0]).toContain("Max-Age=0");
       expect(clearedCookies[0]).toContain("HttpOnly");
-      await request(app.server).get("/auth/session").set("Cookie", cookiePair).expect(401);
+      expect(clearedCookies[1]).toContain("acme_refresh=");
+      expect(clearedCookies[1]).toContain("Max-Age=0");
+      expect(clearedCookies[1]).toContain("HttpOnly");
+      await request(app.server).get("/auth/session").set("Cookie", secondAccessPair).expect(401);
     } finally {
       await app.close();
     }

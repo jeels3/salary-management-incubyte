@@ -27,7 +27,7 @@
     "/auth/login": {
       "post": {
         "operationId": "loginHr",
-        "summary": "Verify credentials and create an eight-hour session",
+        "summary": "Verify credentials and create an eight-hour session with a 15-minute EdDSA JWT access token and rotating refresh token",
         "security": [],
         "requestBody": {
           "required": true,
@@ -35,7 +35,27 @@
         },
         "responses": {
           "200": {
-            "description": "Session token returned once. Cache-Control: no-store",
+            "description": "Session tokens returned once. Cache-Control: no-store",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "operationId": "refreshHrSession",
+        "summary": "Rotate the presented refresh token and mint a new 15-minute EdDSA JWT access token within the fixed eight-hour session cap",
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefreshRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Rotated tokens returned once. Cache-Control: no-store",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginResponse" } } }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
@@ -1252,12 +1272,12 @@
   "components": {
     "securitySchemes": {
       "bearerSession": {
-        "type": "http", "scheme": "bearer",
-        "description": "Opaque base64url token, valid for eight hours without sliding renewal. Send only in Authorization over HTTPS in production."
+        "type": "http", "scheme": "bearer", "bearerFormat": "JWT",
+        "description": "15-minute EdDSA (Ed25519) JWT access token bound to a server-side session family valid for eight hours without sliding renewal. Send only in Authorization over HTTPS in production."
       },
       "cookieSession": {
-        "type": "apiKey", "in": "cookie", "name": "acme_session",
-        "description": "HttpOnly, SameSite=Lax session cookie set at login and cleared at logout, valid for eight hours without sliding renewal."
+        "type": "apiKey", "in": "cookie", "name": "acme_access",
+        "description": "HttpOnly, SameSite=Lax access JWT cookie set at login/refresh and cleared at logout, paired with acme_refresh for silent rotation."
       }
     },
     "schemas": {
@@ -1285,13 +1305,21 @@
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": { "data": { "$ref": "#/components/schemas/Account" } }
       },
+      "RefreshRequest": {
+        "type": "object", "required": ["refreshToken"], "additionalProperties": false,
+        "properties": {
+          "refreshToken": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
+        }
+      },
       "LoginResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": { "data": {
-          "type": "object", "required": ["account", "token", "expiresAt"], "additionalProperties": false,
+          "type": "object", "required": ["account", "token", "refreshToken", "accessExpiresAt", "expiresAt"], "additionalProperties": false,
           "properties": {
             "account": { "$ref": "#/components/schemas/Account" },
-            "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+            "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" },
+            "refreshToken": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+            "accessExpiresAt": { "type": "string", "format": "date-time" },
             "expiresAt": { "type": "string", "format": "date-time" }
           }
         } }

@@ -27,6 +27,9 @@ export function createAuthApi(fetchRequest: typeof fetch = fetch) {
     async login(credentials: Credentials) {
       return (await request("login", sessionResponseSchema, credentialOptions(credentials))).data;
     },
+    async refresh() {
+      return (await request("refresh", sessionResponseSchema, { method: "POST" })).data;
+    },
     async getSession() {
       return (await request("session", sessionResponseSchema, { method: "GET" })).data;
     },

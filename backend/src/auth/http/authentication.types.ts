@@ -9,6 +9,7 @@ declare module "fastify" {
   }
   interface FastifyRequest {
     hrAccount: SessionAccount | null;
+    sessionId: string | null;
     sessionToken: string | null;
     sessionExpiresAt: Date | null;
   }
@@ -17,5 +18,5 @@ declare module "fastify" {
 export interface AuthenticationServices {
   registration: Pick<RegistrationService, "register">;
   login: Pick<LoginService, "login">;
-  sessions: Pick<SessionService, "create" | "authenticate" | "revoke">;
+  sessions: Pick<SessionService, "create" | "authenticate" | "refresh" | "revokeBySessionId">;
 }

@@ -4,6 +4,40 @@ const errorResponseSchema = z.object({
   error: z.object({ code: z.string() }),
 });
 
+const inFlightRefreshes = new WeakMap<typeof fetch, Promise<boolean>>();
+
+function shouldAttemptRefresh(url: string): boolean {
+  const pathOnly = url.split("?")[0];
+  return !(
+    pathOnly.endsWith("/auth/login") ||
+    pathOnly.endsWith("/auth/register") ||
+    pathOnly.endsWith("/auth/refresh")
+  );
+}
+
+async function refreshAccessSession(fetchRequest: typeof fetch): Promise<boolean> {
+  const existing = inFlightRefreshes.get(fetchRequest);
+  if (existing) {
+    return existing;
+  }
+  const promise = (async () => {
+    try {
+      const response = await fetchRequest("/api/auth/refresh", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      return response.ok;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefreshes.delete(fetchRequest);
+    }
+  })();
+  inFlightRefreshes.set(fetchRequest, promise);
+  return promise;
+}
+
 interface ApiClientOptions {
   fetchRequest?: typeof fetch;
   baseUrl?: string;
@@ -25,14 +59,24 @@ export function createApiClient({
       headers.set("Content-Type", "application/json");
     }
 
-    let response: Response;
-    try {
-      response = await fetchRequest(`${baseUrl}${path}`, {
+    const requestUrl = `${baseUrl}${path}`;
+    const send = () =>
+      fetchRequest(requestUrl, {
         ...init,
         headers,
         cache: "no-store",
         credentials: "same-origin",
       });
+
+    let response: Response;
+    try {
+      response = await send();
+      if (response.status === 401 && shouldAttemptRefresh(requestUrl)) {
+        const refreshed = await refreshAccessSession(fetchRequest);
+        if (refreshed) {
+          response = await send();
+        }
+      }
     } catch {
       throw createError(0, "NETWORK_ERROR", networkErrorMessage);
     }
