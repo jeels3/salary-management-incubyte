@@ -3,6 +3,7 @@ import { toIsoDate, toUtcDate } from "../../employees/infrastructure/prisma-empl
 import type {
   EmployeePayrollScheduleContext,
   FinalizePayrollResult,
+  PayrollContextBatch,
   PayrollEligibleEmployeeContext,
   PayrollRepository,
   SavePayrollRecordData,
@@ -97,35 +98,45 @@ function mapFull(row: PayrollFullRow): PayrollRecord {
 }
 
 export class PrismaPayrollRepository implements PayrollRepository {
+  private pendingTransactionWork: Promise<void> = Promise.resolve();
+
   constructor(private readonly database: PayrollDatabaseClient) {}
 
   private async runInTransaction<T>(fn: (db: PayrollDatabaseClient) => Promise<T>): Promise<T> {
-    if (typeof this.database.$transaction === "function") {
-      return this.database.$transaction((tx) => fn(tx));
-    }
-    return fn(this.database);
+    const execute = () => typeof this.database.$transaction === "function"
+      ? this.database.$transaction((tx) => fn(tx))
+      : fn(this.database);
+    if ("$connect" in this.database) { return execute(); }
+    const work = this.pendingTransactionWork.then(execute);
+    this.pendingTransactionWork = work.then(() => undefined, () => undefined);
+    return work;
   }
 
   async findEligibleContextsForPeriod(
     periodStart: string,
     periodEnd: string,
-    employeeIds?: string[],
+    batch: PayrollContextBatch,
   ): Promise<PayrollEligibleEmployeeContext[]> {
     const startUtc = toUtcDate(periodStart);
     const endUtc = toUtcDate(periodEnd);
 
     const employees = await this.database.employee.findMany({
-      where: employeeIds
-        ? { id: { in: employeeIds } }
-        : {
-            employmentPeriods: {
-              some: {
-                startDate: { lte: endUtc },
-                OR: [{ endDate: null }, { endDate: { gte: startUtc } }],
-              },
+      where: {
+        id: {
+          ...(batch.employeeIds ? { in: batch.employeeIds } : {}),
+          ...(batch.afterEmployeeId ? { gt: batch.afterEmployeeId } : {}),
+        },
+        ...(!batch.employeeIds ? {
+          employmentPeriods: {
+            some: {
+              startDate: { lte: endUtc },
+              OR: [{ endDate: null }, { endDate: { gte: startUtc } }],
             },
           },
-      orderBy: [{ employeeCode: "asc" }],
+        } : {}),
+      },
+      orderBy: [{ id: "asc" }],
+      take: batch.limit,
       include: {
         employmentPeriods: {
           where: {
@@ -199,7 +210,9 @@ export class PrismaPayrollRepository implements PayrollRepository {
     periodStart: string,
     periodEnd: string,
   ): Promise<PayrollEligibleEmployeeContext | null> {
-    const contexts = await this.findEligibleContextsForPeriod(periodStart, periodEnd, [employeeId]);
+    const contexts = await this.findEligibleContextsForPeriod(periodStart, periodEnd, {
+      employeeIds: [employeeId], limit: 1,
+    });
     return contexts[0] ?? null;
   }
 

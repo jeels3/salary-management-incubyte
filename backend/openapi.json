@@ -1018,6 +1018,7 @@
       "post": {
         "operationId": "generateMonthlyPayroll",
         "summary": "Manually generate or recalculate draft monthly payroll with proration",
+        "description": "Returns the existing generation summary after batched asynchronous processing completes. If generation fails, completed employee records remain committed; retrying recalculates drafts and skips finalized records.",
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeneratePayrollRequest" } } }

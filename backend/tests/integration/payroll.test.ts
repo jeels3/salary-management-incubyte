@@ -9,8 +9,47 @@ import { createEmployeeService } from "../../src/employees/employees.js";
 import { createFxService } from "../../src/fx/fx.js";
 import type { Prisma } from "../../src/generated/prisma/client.js";
 import { createPayrollService } from "../../src/payroll/payroll.js";
+import { PrismaPayrollRepository } from "../../src/payroll/infrastructure/prisma-payroll.repository.js";
 import { createSalaryComponentService } from "../../src/salary-components/salary-components.js";
 import { createSalaryStructureService } from "../../src/salary-structures/salary-structures.js";
+
+it("pages targeted payroll contexts by immutable employee ID without omissions or duplicates", async () => {
+  await withDatabaseTransaction(async (transaction) => {
+    const suffix = randomUUID().slice(0, 8);
+    const employees = Array.from({ length: 5 }, (_, index) => ({
+      id: randomUUID(), employeeCode: `BATCH-${suffix}-${index}`,
+      email: `batch-${suffix}-${index}@example.test`, fullName: `Batch Employee ${index}`,
+      country: "United States", department: "Engineering", jobTitle: "Engineer",
+      employmentType: "FULL_TIME" as const,
+    }));
+    await transaction.employee.createMany({ data: employees });
+    await transaction.employmentPeriod.createMany({ data: employees.map((employee, index) => ({
+      employeeId: employee.id,
+      startDate: new Date(index === 4 ? "2026-05-01T00:00:00.000Z" : "2026-04-01T00:00:00.000Z"),
+    })) });
+    const repository = new PrismaPayrollRepository(transaction);
+    const employeeIds = employees.map((employee) => employee.id).sort();
+    const first = await repository.findEligibleContextsForPeriod("2026-04-01", "2026-04-30", {
+      employeeIds, limit: 2,
+    });
+    const second = await repository.findEligibleContextsForPeriod("2026-04-01", "2026-04-30", {
+      employeeIds, limit: 2, afterEmployeeId: first[1]!.employee.id,
+    });
+    const third = await repository.findEligibleContextsForPeriod("2026-04-01", "2026-04-30", {
+      employeeIds, limit: 2, afterEmployeeId: second[1]!.employee.id,
+    });
+    const contexts = [...first, ...second, ...third];
+
+    expect([first.length, second.length, third.length]).toEqual([2, 2, 1]);
+    expect(contexts.map((context) => context.employee.id)).toEqual(employeeIds);
+    expect(contexts.find((context) => context.employee.id === employees[4]!.id)?.employmentPeriod).toBeNull();
+    expect(await repository.findEligibleContextsForPeriod("2026-04-01", "2026-04-30", {
+      employeeIds, limit: 2, afterEmployeeId: third[0]!.employee.id,
+    })).toEqual([]);
+    expect(await repository.findContextByEmployeeAndPeriod(employees[0]!.id, "2026-04-01", "2026-04-30"))
+      .toMatchObject({ employee: { id: employees[0]!.id }, employmentPeriod: { startDate: "2026-04-01" } });
+  });
+});
 
 it("persists monthly payroll drafts, proration, FX rates, finalization immutability, and blocks backdated FR-04 revisions (FR-06, AC-06.1..06.16)", async () => {
   await withDatabaseTransaction(async (transaction) => {

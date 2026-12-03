@@ -23,6 +23,9 @@ import type {
   SkippedPayrollEmployee,
 } from "../domain/payroll.types.js";
 
+const PAYROLL_CONTEXT_BATCH_SIZE = 200;
+const PAYROLL_PROCESSING_CONCURRENCY = 5;
+
 export class PayrollService {
   constructor(
     private readonly repository: PayrollRepository,
@@ -36,51 +39,65 @@ export class PayrollService {
     );
     const paydayDate = computePaydayDate(input.periodYear, input.periodMonth, input.paydayDay);
 
-    const contexts = await this.repository.findEligibleContextsForPeriod(
-      periodStart,
-      periodEnd,
-      input.employeeIds,
-    );
-
-    const currencyCodes = Array.from(
-      new Set(
-        contexts
-          .map((context) => context.salaryStructure?.currencyCode)
-          .filter((code): code is string => Boolean(code)),
-      ),
-    );
-    const ratesByCurrency = await this.repository.findApplicableRatesByCurrency(currencyCodes, periodEnd);
-
     const calculatedAt = this.now();
     const records: PayrollRecordSummary[] = [];
     const skipped: SkippedPayrollEmployee[] = [];
+    const ratesByCurrency = new Map<string, { id: string; ratePerUsd: string }>();
+    const checkedCurrencies = new Set<string>();
     let createdCount = 0;
     let recalculatedCount = 0;
+    let afterEmployeeId: string | undefined;
 
-    for (const context of contexts) {
-      const outcome = await this.processContext({
-        context,
-        periodYear: input.periodYear,
-        periodMonth: input.periodMonth,
-        periodStart,
-        periodEnd,
-        calendarDaysInMonth,
-        paydayDay: input.paydayDay,
-        paydayDate,
-        calculatedAt,
-        ratesByCurrency,
+    while (true) {
+      const contexts = await this.repository.findEligibleContextsForPeriod(periodStart, periodEnd, {
+        limit: PAYROLL_CONTEXT_BATCH_SIZE,
+        ...(input.employeeIds ? { employeeIds: input.employeeIds } : {}),
+        ...(afterEmployeeId ? { afterEmployeeId } : {}),
       });
-      if (outcome.type === "skipped") {
-        skipped.push(outcome.skipped);
-      } else {
-        if (outcome.action === "created") {
-          createdCount += 1;
-        } else {
-          recalculatedCount += 1;
-        }
-        records.push(outcome.record);
+      if (contexts.length === 0) { break; }
+
+      const currencyCodes = Array.from(new Set(contexts
+        .map((context) => context.salaryStructure?.currencyCode)
+        .filter((code): code is string => typeof code === "string" && !checkedCurrencies.has(code))));
+      if (currencyCodes.length > 0) {
+        const rates = await this.repository.findApplicableRatesByCurrency(currencyCodes, periodEnd);
+        for (const code of currencyCodes) { checkedCurrencies.add(code); }
+        for (const [code, rate] of rates) { ratesByCurrency.set(code, rate); }
       }
+
+      for (let offset = 0; offset < contexts.length; offset += PAYROLL_PROCESSING_CONCURRENCY) {
+        const outcomes = await Promise.allSettled(contexts
+          .slice(offset, offset + PAYROLL_PROCESSING_CONCURRENCY)
+          .map((context) => this.processContext({
+            context,
+            periodYear: input.periodYear,
+            periodMonth: input.periodMonth,
+            periodStart,
+            periodEnd,
+            calendarDaysInMonth,
+            paydayDay: input.paydayDay,
+            paydayDate,
+            calculatedAt,
+            ratesByCurrency,
+          })));
+        for (const result of outcomes) {
+          if (result.status === "rejected") { throw result.reason; }
+          const outcome = result.value;
+          if (outcome.type === "skipped") {
+            skipped.push(outcome.skipped);
+          } else {
+            if (outcome.action === "created") { createdCount += 1; }
+            else { recalculatedCount += 1; }
+            records.push(outcome.record);
+          }
+        }
+      }
+      if (contexts.length < PAYROLL_CONTEXT_BATCH_SIZE) { break; }
+      afterEmployeeId = contexts[contexts.length - 1]!.employee.id;
     }
+
+    records.sort((left, right) => left.employeeCodeSnapshot.localeCompare(right.employeeCodeSnapshot));
+    skipped.sort((left, right) => left.employeeCode.localeCompare(right.employeeCode));
 
     return {
       periodYear: input.periodYear,

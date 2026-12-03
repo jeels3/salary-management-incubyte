@@ -3,6 +3,7 @@ import type { PayrollService } from "../../src/payroll/application/payroll.servi
 import type {
   EmployeePayrollScheduleContext,
   FinalizePayrollResult,
+  PayrollContextBatch,
   PayrollEligibleEmployeeContext,
   PayrollRepository,
   SavePayrollRecordData,
@@ -24,13 +25,14 @@ export class InMemoryPayrollRepository implements PayrollRepository {
   async findEligibleContextsForPeriod(
     _periodStart: string,
     _periodEnd: string,
-    employeeIds?: string[],
+    batch: PayrollContextBatch,
   ): Promise<PayrollEligibleEmployeeContext[]> {
-    if (!employeeIds) {
-      return this.contexts;
-    }
-    const idSet = new Set(employeeIds);
-    return this.contexts.filter((context) => idSet.has(context.employee.id));
+    return this.contexts
+      .filter((context) => !batch.employeeIds || batch.employeeIds.includes(context.employee.id))
+      .filter((context) => !batch.afterEmployeeId || context.employee.id > batch.afterEmployeeId)
+      .slice()
+      .sort((left, right) => left.employee.id.localeCompare(right.employee.id))
+      .slice(0, batch.limit);
   }
 
   async findContextByEmployeeAndPeriod(

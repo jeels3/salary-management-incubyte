@@ -85,11 +85,17 @@ export type FinalizePayrollResult =
   | { status: "already_finalized"; record: PayrollRecord }
   | { status: "not_found" };
 
+export interface PayrollContextBatch {
+  limit: number;
+  afterEmployeeId?: string;
+  employeeIds?: string[];
+}
+
 export interface PayrollRepository {
   findEligibleContextsForPeriod(
     periodStart: string,
     periodEnd: string,
-    employeeIds?: string[],
+    batch: PayrollContextBatch,
   ): Promise<PayrollEligibleEmployeeContext[]>;
   findContextByEmployeeAndPeriod(
     employeeId: string,
