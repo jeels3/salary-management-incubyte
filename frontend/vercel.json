@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://YOUR-RENDER-SERVICE.onrender.com/$1"
+      "destination": "https://salary-management-incubyte-4iww.onrender.com/$1"
     },
     {
       "source": "/((?!api/).*)",
