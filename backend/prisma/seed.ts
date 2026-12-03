@@ -1,31 +1,8 @@
 import "dotenv/config";
 import { createDatabase } from "../src/db.js";
-import type { PrismaClient } from "../src/generated/prisma/client.js";
+import { seedCurrencies, seedDatabase, SUPPORTED_CURRENCIES } from "../src/seed/seed-database.js";
 
-export const SUPPORTED_CURRENCIES = [
-  { code: "USD", name: "US Dollar", decimalPrecision: 2, isActive: true },
-  { code: "INR", name: "Indian Rupee", decimalPrecision: 2, isActive: true },
-  { code: "EUR", name: "Euro", decimalPrecision: 2, isActive: true },
-  { code: "GBP", name: "British Pound", decimalPrecision: 2, isActive: true },
-  { code: "SGD", name: "Singapore Dollar", decimalPrecision: 2, isActive: true },
-  { code: "AED", name: "UAE Dirham", decimalPrecision: 2, isActive: true },
-  { code: "JPY", name: "Japanese Yen", decimalPrecision: 0, isActive: true },
-  { code: "KWD", name: "Kuwaiti Dinar", decimalPrecision: 3, isActive: true },
-] as const;
-
-export async function seedCurrencies(database: Pick<PrismaClient, "currency">): Promise<void> {
-  for (const currency of SUPPORTED_CURRENCIES) {
-    await database.currency.upsert({
-      where: { code: currency.code },
-      update: {
-        name: currency.name,
-        decimalPrecision: currency.decimalPrecision,
-        isActive: currency.isActive,
-      },
-      create: currency,
-    });
-  }
-}
+export { seedCurrencies, seedDatabase, SUPPORTED_CURRENCIES };
 
 const isCliEntry = process.argv[1]?.endsWith("seed.ts") || process.argv[1]?.endsWith("seed.js");
 if (isCliEntry) {
@@ -35,8 +12,16 @@ if (isCliEntry) {
   }
   const database = createDatabase(connectionString);
   try {
-    await seedCurrencies(database);
-    console.log(`Seeded ${SUPPORTED_CURRENCIES.length} currencies`);
+    const result = await seedDatabase(database);
+    if (result.seeded) {
+      console.log(
+        `Seeded ${result.employeeCount} employees and ${result.payrollRecordCount} payroll records across ${SUPPORTED_CURRENCIES.length} currencies`,
+      );
+    } else {
+      console.log(
+        `Database already seeded (${result.employeeCount} employees, ${result.payrollRecordCount} payroll records)`,
+      );
+    }
   } finally {
     await database.$disconnect();
   }

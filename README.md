@@ -25,6 +25,7 @@ The backend uses Node.js, strict TypeScript, Fastify, Prisma and PostgreSQL, wit
 | [Business rules](business-rules.md) | Domain constraints |
 | [Acceptance criteria](acceptance-criteria.md) | Observable behaviors and test priorities |
 | [HR authentication](docs/features/hr-authentication.md) | Registration, password and session decisions and verification |
+| [Architecture and trade-offs](docs/architecture.md) | System diagram, layer boundaries, trade-offs and 10k-employee scaling |
 | [Authentication API contract](backend/openapi.json) | OpenAPI request, response and bearer-session contract |
 
 ## Test-driven development
@@ -46,10 +47,12 @@ docker compose up -d --wait db
 Set-Location backend
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 npm ci
-npm run db:migrate
+npm run db:setup
 npm run build
 npm run dev
 ```
+
+`npm run db:setup` applies Prisma migrations (`db:migrate`) and runs the deterministic 10,000-employee synthetic seeder (`db:seed`). On server startup (`npm run dev` or `npm start`), `AUTO_SEED=true` (the default) also automatically seeds the database if the `employees` table is empty.
 
 The API listens on http://127.0.0.1:3000. Request `GET /health` to check the API process. PostgreSQL listens on `127.0.0.1:55432`. The initial Prisma migration creates `hr_users` and `sessions`. Use the example database credentials only for local development.
 
