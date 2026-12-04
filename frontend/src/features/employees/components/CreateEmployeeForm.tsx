@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Modal } from "../../../shared/components/Modal";
 import { Select } from "../../../shared/components/Select";
 import { employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
+import { useCreateEmployeeMutation } from "../api/employee-queries";
 import {
   createEmployeeFormSchema,
   type CreateEmployeeFormInput,
@@ -13,7 +14,6 @@ interface CreateEmployeeFormProps {
   api: EmployeeApi;
   onCreated: (employee: Employee) => void;
   onCancel: () => void;
-  onUnauthorized: () => void;
 }
 
 const initialValues: CreateEmployeeFormInput = {
@@ -31,12 +31,15 @@ export function CreateEmployeeForm({
   api,
   onCreated,
   onCancel,
-  onUnauthorized,
 }: CreateEmployeeFormProps) {
   const [values, setValues] = useState<CreateEmployeeFormInput>(initialValues);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof CreateEmployeeFormInput, string>>>({});
-  const [submitError, setSubmitError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [validationError, setValidationError] = useState("");
+  const createMutation = useCreateEmployeeMutation(api);
+  const pending = createMutation.isPending;
+  const submitError =
+    validationError ||
+    (createMutation.isError ? employeeErrorMessage(createMutation.error) : "");
 
   const codeId = useId();
   const emailId = useId();
@@ -50,12 +53,14 @@ export function CreateEmployeeForm({
   function updateField<K extends keyof CreateEmployeeFormInput>(field: K, value: CreateEmployeeFormInput[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
-    setSubmitError("");
+    setValidationError("");
+    createMutation.reset();
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitError("");
+    setValidationError("");
+    createMutation.reset();
     const parsed = createEmployeeFormSchema.safeParse(values);
     if (!parsed.success) {
       const nextErrors: Partial<Record<keyof CreateEmployeeFormInput, string>> = {};
@@ -69,24 +74,12 @@ export function CreateEmployeeForm({
       return;
     }
 
-    setPending(true);
     try {
-      const created = await api.create(parsed.data);
+      const created = await createMutation.mutateAsync(parsed.data);
       setValues(initialValues);
       onCreated(created);
-    } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "status" in error &&
-        (error as { status: number }).status === 401
-      ) {
-        onUnauthorized();
-        return;
-      }
-      setSubmitError(employeeErrorMessage(error));
-    } finally {
-      setPending(false);
+    } catch {
+      return;
     }
   }
 

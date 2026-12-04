@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
@@ -8,7 +9,12 @@ import type { SalaryComponentApi } from "../../salary-components/api/salary-comp
 import type { SalaryStructureApi } from "../../salary-structures/api/salary-structure-api";
 import { EmployeeSalarySection } from "../../salary-structures/components/EmployeeSalarySection";
 import type { SalaryTemplateApi } from "../../salary-templates/api/salary-template-api";
-import { EmployeeApiError, employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
+import { employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
+import {
+  employeeDetailQueryOptions,
+  useEmployeeLifecycleMutation,
+  useUpdateEmployeeMutation,
+} from "../api/employee-queries";
 import {
   isoDateInputSchema,
   updateEmployeeFormSchema,
@@ -43,17 +49,16 @@ export function EmployeeDetailPage({
   payrollApi: PayrollApi;
 }) {
   const { id } = useParams<{ id: string }>();
-  const { session, expireSession } = useAuth();
-  const [employee, setEmployee] = useState<Employee | null>(null);
-  const [formValues, setFormValues] = useState<UpdateEmployeeFormInput | null>(null);
+  const { session } = useAuth();
+  const employeeId = id ?? "";
+  const [draftState, setDraftState] = useState<{
+    employeeId: string;
+    values: UpdateEmployeeFormInput;
+  } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof UpdateEmployeeFormInput, string>>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
-  const [saving, setSaving] = useState(false);
   const [lifecycleDate, setLifecycleDate] = useState("");
-  const [lifecyclePending, setLifecyclePending] = useState(false);
 
   const codeId = useId();
   const emailId = useId();
@@ -64,40 +69,35 @@ export function EmployeeDetailPage({
   const typeId = useId();
   const lifecycleDateId = useId();
 
-  useEffect(() => {
-    if (!session || !id) {
-      return;
-    }
-    let cancelled = false;
-    api.getById(id).then(
-      (data) => {
-        if (cancelled) {
-          return;
-        }
-        setEmployee(data);
-        setFormValues(toFormValues(data));
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof EmployeeApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setLoadError(employeeErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, expireSession, id, session]);
+  const employeeQuery = useQuery(
+    employeeDetailQueryOptions(api, employeeId, Boolean(session)),
+  );
+  const updateMutation = useUpdateEmployeeMutation(api, employeeId);
+  const lifecycleMutation = useEmployeeLifecycleMutation(api, employeeId);
+
+  const employee = employeeQuery.data ?? null;
+  const loading = employeeQuery.isPending;
+  const loadError = employeeQuery.isError ? employeeErrorMessage(employeeQuery.error) : "";
+  const saving = updateMutation.isPending;
+  const lifecyclePending = lifecycleMutation.isPending;
+  const formValues = employee
+    ? draftState?.employeeId === employee.id
+      ? draftState.values
+      : toFormValues(employee)
+    : null;
 
   function updateField<K extends keyof UpdateEmployeeFormInput>(field: K, value: UpdateEmployeeFormInput[K]) {
-    setFormValues((current) => (current ? { ...current, [field]: value } : current));
+    if (!employee) {
+      return;
+    }
+    setDraftState((current) => {
+      const base =
+        current?.employeeId === employee.id ? current.values : toFormValues(employee);
+      return {
+        employeeId: employee.id,
+        values: { ...base, [field]: value },
+      };
+    });
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
     setActionError("");
     setStatusMessage("");
@@ -123,20 +123,12 @@ export function EmployeeDetailPage({
       return;
     }
 
-    setSaving(true);
     try {
-      const updated = await api.update(id, parsed.data);
-      setEmployee(updated);
-      setFormValues(toFormValues(updated));
+      await updateMutation.mutateAsync(parsed.data);
+      setDraftState(null);
       setStatusMessage("Employee details updated.");
     } catch (error) {
-      if (error instanceof EmployeeApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setActionError(employeeErrorMessage(error));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -154,14 +146,12 @@ export function EmployeeDetailPage({
       return;
     }
 
-    setLifecyclePending(true);
     try {
-      const updated =
-        employee.status === "ACTIVE"
-          ? await api.deactivate(id, parsedDate.data)
-          : await api.reactivate(id, parsedDate.data);
-      setEmployee(updated);
-      setFormValues(toFormValues(updated));
+      const updated = await lifecycleMutation.mutateAsync({
+        action: employee.status === "ACTIVE" ? "deactivate" : "reactivate",
+        date: parsedDate.data,
+      });
+      setDraftState(null);
       setLifecycleDate("");
       setStatusMessage(
         updated.status === "INACTIVE"
@@ -169,13 +159,7 @@ export function EmployeeDetailPage({
           : "Employee reactivated with a new employment period.",
       );
     } catch (error) {
-      if (error instanceof EmployeeApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setActionError(employeeErrorMessage(error));
-    } finally {
-      setLifecyclePending(false);
     }
   }
 
@@ -362,7 +346,6 @@ export function EmployeeDetailPage({
             templateApi={salaryTemplateApi}
             componentApi={salaryComponentApi}
             payrollApi={payrollApi}
-            onUnauthorized={expireSession}
           />
         </>
       )}

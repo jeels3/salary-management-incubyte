@@ -1,17 +1,17 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
-import { EmployeeApiError, employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
+import { employeeErrorMessage, type EmployeeApi } from "../api/employee-api";
+import { employeeListQueryOptions } from "../api/employee-queries";
 import { CreateEmployeeForm } from "../components/CreateEmployeeForm";
 import type {
-  Employee,
   EmployeeListFilters,
   EmployeeSortBy,
   EmployeeStatus,
   EmploymentType,
-  PaginationMetadata,
   SortOrder,
 } from "../schemas/employee.schemas";
 
@@ -32,21 +32,11 @@ const employmentTypeLabels: Record<EmploymentType, string> = {
 };
 
 export function EmployeesPage({ api }: { api: EmployeeApi }) {
-  const { session, expireSession } = useAuth();
+  const { session } = useAuth();
   const [draftFilters, setDraftFilters] = useState<EmployeeListFilters>(defaultFilters);
   const [appliedFilters, setAppliedFilters] = useState<EmployeeListFilters>(defaultFilters);
-  const [items, setItems] = useState<Employee[]>([]);
-  const [pagination, setPagination] = useState<PaginationMetadata>({
-    page: 1,
-    pageSize: 20,
-    total: 0,
-    totalPages: 0,
-  });
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [reloadCount, setReloadCount] = useState(0);
 
   const searchId = useId();
   const countryId = useId();
@@ -55,46 +45,28 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
   const statusId = useId();
   const sortId = useId();
 
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    api.list(appliedFilters).then(
-      (data) => {
-        if (cancelled) {
-          return;
-        }
-        setItems(data.items);
-        setPagination(data.pagination);
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof EmployeeApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setLoadError(employeeErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, appliedFilters, expireSession, reloadCount, session]);
+  const employeeListQuery = useQuery(
+    employeeListQueryOptions(api, appliedFilters, Boolean(session)),
+  );
+  const items = employeeListQuery.data?.items ?? [];
+  const pagination = employeeListQuery.data?.pagination ?? {
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 0,
+  };
+  const loading = employeeListQuery.isPending;
+  const fetching = employeeListQuery.isFetching;
+  const loadError = employeeListQuery.isError
+    ? employeeErrorMessage(employeeListQuery.error)
+    : "";
 
   function handleFilterSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
     setAppliedFilters({ ...draftFilters, page: 1 });
   }
 
   function handleResetFilters() {
-    setLoading(true);
     setDraftFilters(defaultFilters);
     setAppliedFilters(defaultFilters);
   }
@@ -109,14 +81,11 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
       {showCreateForm && (
         <CreateEmployeeForm
           api={api}
-          onUnauthorized={expireSession}
           onCancel={() => setShowCreateForm(false)}
           onCreated={(created) => {
             setShowCreateForm(false);
             setStatusMessage(`Added ${created.fullName} (${created.employeeCode}).`);
-            setLoading(true);
-            setAppliedFilters((current) => ({ ...current, page: 1 }));
-            setReloadCount((count) => count + 1);
+            setAppliedFilters((current) => (current.page === 1 ? current : { ...current, page: 1 }));
           }}
         />
       )}
@@ -286,9 +255,8 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
             <button
               type="button"
               className="secondary-button"
-              disabled={pagination.page <= 1 || loading}
+              disabled={pagination.page <= 1 || fetching}
               onClick={() => {
-                setLoading(true);
                 setAppliedFilters((c) => ({ ...c, page: c.page - 1 }));
               }}
             >
@@ -298,9 +266,8 @@ export function EmployeesPage({ api }: { api: EmployeeApi }) {
             <button
               type="button"
               className="secondary-button"
-              disabled={pagination.page >= pagination.totalPages || loading}
+              disabled={pagination.page >= pagination.totalPages || fetching}
               onClick={() => {
-                setLoading(true);
                 setAppliedFilters((c) => ({ ...c, page: c.page + 1 }));
               }}
             >

@@ -1,15 +1,24 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
-import { PayrollApiError, payrollErrorMessage, type PayrollApi } from "../api/payroll-api";
+import { payrollErrorMessage, type PayrollApi } from "../api/payroll-api";
+import {
+  payrollDetailQueryOptions,
+  unpaidLeaveEntriesQueryOptions,
+  useDeleteUnpaidLeaveMutation,
+  useDownloadSalarySlipPdfMutation,
+  useFinalizePayrollMutation,
+  useRecalculatePayrollMutation,
+  useRecordUnpaidLeaveMutation,
+  useUpdatePaydayMutation,
+} from "../api/payroll-queries";
 import {
   formatMoneyDisplay,
   paydayUpdateFormSchema,
   recordUnpaidLeaveDatesFormSchema,
-  type PayrollRecord,
-  type UnpaidLeaveEntry,
 } from "../schemas/payroll.schemas";
 
 const categoryLabels: Record<string, string> = {
@@ -26,18 +35,14 @@ const categoryBadgeClasses: Record<string, string> = {
 
 export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   const { id = "" } = useParams();
-  const { session, expireSession } = useAuth();
-  const [record, setRecord] = useState<PayrollRecord | null>(null);
-  const [leaveEntries, setLeaveEntries] = useState<UnpaidLeaveEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState("");
+  const { session } = useAuth();
+  const [actionError, setActionError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
-  const [paydayInput, setPaydayInput] = useState("5");
-  const [leaveStartDate, setLeaveStartDate] = useState("");
+  const [paydayDraft, setPaydayDraft] = useState<{ id: string; value: string } | null>(null);
+  const [leaveStartDraft, setLeaveStartDraft] = useState<{ id: string; value: string } | null>(null);
   const [leaveEndDate, setLeaveEndDate] = useState("");
   const [leavePortion, setLeavePortion] = useState<"1" | "0.5">("1");
   const [unpaidReasonInput, setUnpaidReasonInput] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const paydayId = useId();
   const leaveStartId = useId();
@@ -45,76 +50,76 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
   const leavePortionId = useId();
   const unpaidReasonId = useId();
 
-  useEffect(() => {
-    if (!session || !id) {
-      return;
-    }
-    let cancelled = false;
-    api.getById(id).then(
-      async (loaded) => {
-        if (cancelled) {
-          return;
-        }
-        const entriesRes = await api.listUnpaidLeaveEntries({
-          employeeId: loaded.employeeId,
-          periodYear: loaded.periodYear,
-          periodMonth: loaded.periodMonth,
-          page: 1,
-          pageSize: 50,
-        });
-        if (cancelled) {
-          return;
-        }
-        setRecord(loaded);
-        setLeaveEntries(entriesRes.items);
-        setPaydayInput(String(loaded.paydayDay));
-        const defaultDate = `${loaded.periodYear}-${String(loaded.periodMonth).padStart(2, "0")}-01`;
-        setLeaveStartDate((current) => current || defaultDate);
-        setErrorMessage("");
-        setLoading(false);
+  const recordQuery = useQuery(payrollDetailQueryOptions(api, id, Boolean(session)));
+  const record = recordQuery.data ?? null;
+  const leaveEntriesQuery = useQuery(
+    unpaidLeaveEntriesQueryOptions(
+      api,
+      {
+        employeeId: record?.employeeId,
+        periodYear: record?.periodYear,
+        periodMonth: record?.periodMonth,
+        page: 1,
+        pageSize: 50,
       },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof PayrollApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setErrorMessage(payrollErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, expireSession, id, session]);
+      Boolean(session && record),
+    ),
+  );
+
+  const updatePaydayMutation = useUpdatePaydayMutation(api);
+  const recalculateMutation = useRecalculatePayrollMutation(api);
+  const finalizeMutation = useFinalizePayrollMutation(api);
+  const downloadPdfMutation = useDownloadSalarySlipPdfMutation(api);
+  const recordLeaveMutation = useRecordUnpaidLeaveMutation(api);
+  const deleteLeaveMutation = useDeleteUnpaidLeaveMutation(api);
+
+  const leaveEntries = leaveEntriesQuery.data?.items ?? [];
+  const loading = recordQuery.isPending;
+  const errorMessage =
+    actionError ||
+    (recordQuery.isError ? payrollErrorMessage(recordQuery.error) : "");
+  const busy =
+    updatePaydayMutation.isPending ||
+    recalculateMutation.isPending ||
+    finalizeMutation.isPending ||
+    downloadPdfMutation.isPending ||
+    recordLeaveMutation.isPending ||
+    deleteLeaveMutation.isPending;
+
+  const paydayInput =
+    record && paydayDraft?.id === record.id
+      ? paydayDraft.value
+      : record
+        ? String(record.paydayDay)
+        : "5";
+  const leaveStartDate =
+    record && leaveStartDraft?.id === record.id
+      ? leaveStartDraft.value
+      : record
+        ? `${record.periodYear}-${String(record.periodMonth).padStart(2, "0")}-01`
+        : "";
 
   async function handleUpdatePayday(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !record || record.status === "FINALIZED") {
       return;
     }
-    setErrorMessage("");
+    setActionError("");
     setStatusMessage("");
     const parsed = paydayUpdateFormSchema.safeParse({ paydayDay: Number(paydayInput) });
     if (!parsed.success) {
-      setErrorMessage(parsed.error.issues[0]?.message ?? "Payday must be between 1 and 28.");
+      setActionError(parsed.error.issues[0]?.message ?? "Payday must be between 1 and 28.");
       return;
     }
-    setBusy(true);
     try {
-      const updated = await api.updatePayday(record.id, parsed.data.paydayDay);
-      setRecord(updated);
+      const updated = await updatePaydayMutation.mutateAsync({
+        id: record.id,
+        paydayDay: parsed.data.paydayDay,
+      });
+      setPaydayDraft(null);
       setStatusMessage(`Updated payday to ${updated.paydayDate}.`);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setErrorMessage(payrollErrorMessage(error));
-    } finally {
-      setBusy(false);
+      setActionError(payrollErrorMessage(error));
     }
   }
 
@@ -122,21 +127,13 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     if (!session || !record || record.status === "FINALIZED") {
       return;
     }
-    setErrorMessage("");
+    setActionError("");
     setStatusMessage("");
-    setBusy(true);
     try {
-      const updated = await api.recalculate(record.id);
-      setRecord(updated);
+      await recalculateMutation.mutateAsync(record.id);
       setStatusMessage("Draft payroll recalculated from the active salary structure.");
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setErrorMessage(payrollErrorMessage(error));
-    } finally {
-      setBusy(false);
+      setActionError(payrollErrorMessage(error));
     }
   }
 
@@ -144,21 +141,13 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     if (!session || !record || record.status === "FINALIZED") {
       return;
     }
-    setErrorMessage("");
+    setActionError("");
     setStatusMessage("");
-    setBusy(true);
     try {
-      const finalized = await api.finalize(record.id);
-      setRecord(finalized);
+      await finalizeMutation.mutateAsync(record.id);
       setStatusMessage("Payroll record finalized and locked.");
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setErrorMessage(payrollErrorMessage(error));
-    } finally {
-      setBusy(false);
+      setActionError(payrollErrorMessage(error));
     }
   }
 
@@ -166,39 +155,17 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     if (!session || !record || record.status !== "FINALIZED") {
       return;
     }
-    setErrorMessage("");
-    setBusy(true);
+    setActionError("");
     try {
       const periodLabel = `${record.periodYear}-${String(record.periodMonth).padStart(2, "0")}`;
-      await api.downloadSalarySlipPdfByPayrollId(
-        record.id,
-        `salary-slip-${record.employeeCodeSnapshot}-${periodLabel}.pdf`,
-      );
+      await downloadPdfMutation.mutateAsync({
+        mode: "byPayrollId",
+        id: record.id,
+        fallbackFilename: `salary-slip-${record.employeeCodeSnapshot}-${periodLabel}.pdf`,
+      });
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setErrorMessage(payrollErrorMessage(error));
-    } finally {
-      setBusy(false);
+      setActionError(payrollErrorMessage(error));
     }
-  }
-
-  async function refreshRecordAndLeave(payrollId: string, employeeId: string, periodYear: number, periodMonth: number) {
-    const [refreshed, entriesRes] = await Promise.all([
-      api.getById(payrollId),
-      api.listUnpaidLeaveEntries({
-        employeeId,
-        periodYear,
-        periodMonth,
-        page: 1,
-        pageSize: 50,
-      }),
-    ]);
-    setRecord(refreshed);
-    setLeaveEntries(entriesRes.items);
-    return refreshed;
   }
 
   async function handleAddLeaveDates(event: React.FormEvent<HTMLFormElement>) {
@@ -206,7 +173,7 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     if (!session || !record || record.status === "FINALIZED") {
       return;
     }
-    setErrorMessage("");
+    setActionError("");
     setStatusMessage("");
     const parsed = recordUnpaidLeaveDatesFormSchema.safeParse({
       startDate: leaveStartDate,
@@ -215,37 +182,26 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
       reason: unpaidReasonInput,
     });
     if (!parsed.success) {
-      setErrorMessage(parsed.error.issues[0]?.message ?? "Enter valid leave dates.");
+      setActionError(parsed.error.issues[0]?.message ?? "Enter valid leave dates.");
       return;
     }
-    setBusy(true);
     try {
-      await api.recordUnpaidLeaveDates({
+      await recordLeaveMutation.mutateAsync({
         employeeId: record.employeeId,
         startDate: parsed.data.startDate,
         endDate: parsed.data.endDate || undefined,
         leavePortion: parsed.data.leavePortion,
         reason: parsed.data.reason || null,
       });
-      const refreshed = await refreshRecordAndLeave(
-        record.id,
-        record.employeeId,
-        record.periodYear,
-        record.periodMonth,
-      );
+      const refreshedResult = await recordQuery.refetch();
+      const refreshed = refreshedResult.data ?? record;
       setUnpaidReasonInput("");
       setLeaveEndDate("");
       setStatusMessage(
         `Saved unpaid leave (${refreshed.unpaidLeaveDays} day(s) total, ${refreshed.paidDays} paid days) and recalculated draft.`,
       );
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setErrorMessage(payrollErrorMessage(error));
-    } finally {
-      setBusy(false);
+      setActionError(payrollErrorMessage(error));
     }
   }
 
@@ -253,28 +209,20 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
     if (!session || !record || record.status === "FINALIZED") {
       return;
     }
-    setErrorMessage("");
+    setActionError("");
     setStatusMessage("");
-    setBusy(true);
     try {
-      await api.deleteUnpaidLeaveEntry(record.employeeId, leaveDate);
-      const refreshed = await refreshRecordAndLeave(
-        record.id,
-        record.employeeId,
-        record.periodYear,
-        record.periodMonth,
-      );
+      await deleteLeaveMutation.mutateAsync({
+        employeeId: record.employeeId,
+        leaveDate,
+      });
+      const refreshedResult = await recordQuery.refetch();
+      const refreshed = refreshedResult.data ?? record;
       setStatusMessage(
         `Removed leave date ${leaveDate} (${refreshed.unpaidLeaveDays} unpaid day(s), ${refreshed.paidDays} paid days).`,
       );
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setErrorMessage(payrollErrorMessage(error));
-    } finally {
-      setBusy(false);
+      setActionError(payrollErrorMessage(error));
     }
   }
 
@@ -389,7 +337,9 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
                       type="text"
                       inputMode="numeric"
                       value={paydayInput}
-                      onChange={(event) => setPaydayInput(event.target.value)}
+                      onChange={(event) =>
+                        setPaydayDraft({ id: record.id, value: event.target.value })
+                      }
                     />
                   </div>
                   <button type="submit" className="secondary-button inline-button" disabled={busy}>
@@ -420,7 +370,9 @@ export function PayrollDetailPage({ api }: { api: PayrollApi }) {
                       id={leaveStartId}
                       type="date"
                       value={leaveStartDate}
-                      onChange={(event) => setLeaveStartDate(event.target.value)}
+                      onChange={(event) =>
+                        setLeaveStartDraft({ id: record.id, value: event.target.value })
+                      }
                     />
                   </div>
                   <div className="field">

@@ -1,17 +1,20 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import {
-  SalaryComponentApiError,
   salaryComponentErrorMessage,
   type SalaryComponentApi,
 } from "../api/salary-component-api";
+import {
+  activeCurrenciesQueryOptions,
+  salaryComponentListQueryOptions,
+} from "../api/salary-component-queries";
 import { SalaryComponentForm } from "../components/SalaryComponentForm";
 import type {
   CalculationType,
   ComponentCategory,
-  Currency,
   SalaryComponent,
   SalaryComponentFilters,
 } from "../schemas/salary-component.schemas";
@@ -40,63 +43,34 @@ function formatCalculation(component: SalaryComponent): string {
 }
 
 export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
-  const { session, expireSession } = useAuth();
-  const [currencies, setCurrencies] = useState<Currency[]>([]);
-  const [components, setComponents] = useState<SalaryComponent[]>([]);
+  const { session } = useAuth();
   const [draftFilters, setDraftFilters] = useState<SalaryComponentFilters>(defaultFilters);
   const [appliedFilters, setAppliedFilters] = useState<SalaryComponentFilters>(defaultFilters);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editingComponent, setEditingComponent] = useState<SalaryComponent | null>(null);
-  const [reloadCount, setReloadCount] = useState(0);
 
   const searchId = useId();
   const categoryId = useId();
   const calcTypeId = useId();
   const statusId = useId();
 
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    Promise.all([api.listCurrencies(), api.list(appliedFilters)]).then(
-      ([currencyList, componentList]) => {
-        if (cancelled) {
-          return;
-        }
-        setCurrencies(currencyList);
-        setComponents(componentList);
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof SalaryComponentApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setLoadError(salaryComponentErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, appliedFilters, expireSession, reloadCount, session]);
+  const currenciesQuery = useQuery(activeCurrenciesQueryOptions(api, Boolean(session)));
+  const componentsQuery = useQuery(
+    salaryComponentListQueryOptions(api, appliedFilters, Boolean(session)),
+  );
+  const currencies = currenciesQuery.data ?? [];
+  const components = componentsQuery.data ?? [];
+  const loading = currenciesQuery.isPending || componentsQuery.isPending;
+  const queryError = componentsQuery.error ?? currenciesQuery.error;
+  const loadError = queryError ? salaryComponentErrorMessage(queryError) : "";
 
   function handleFilterSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
     setAppliedFilters({ ...draftFilters });
   }
 
   function handleResetFilters() {
-    setLoading(true);
     setDraftFilters(defaultFilters);
     setAppliedFilters(defaultFilters);
   }
@@ -114,7 +88,6 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
           api={api}
           currencies={currencies}
           editingComponent={editingComponent}
-          onUnauthorized={expireSession}
           onCancel={() => {
             setFormOpen(false);
             setEditingComponent(null);
@@ -127,8 +100,6 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
                 ? `Created component ${saved.code} (${saved.name}).`
                 : `Updated component ${saved.code}.`,
             );
-            setLoading(true);
-            setReloadCount((count) => count + 1);
           }}
         />
       )}
@@ -223,6 +194,7 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
           <button
             type="button"
             className="primary-button inline-button compact-action-button"
+            disabled={currenciesQuery.isPending}
             onClick={() => {
               setStatusMessage("");
               setEditingComponent(null);
@@ -273,6 +245,7 @@ export function SalaryComponentsPage({ api }: { api: SalaryComponentApi }) {
                       <button
                         type="button"
                         className="secondary-button compact-button"
+                        disabled={currenciesQuery.isPending}
                         onClick={() => {
                           setStatusMessage("");
                           setEditingComponent(component);

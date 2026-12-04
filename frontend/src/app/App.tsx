@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { createAppQueryClient } from "../shared/api/query-client";
 import { createAuthApi } from "../features/auth/api/auth-api";
 import type { AuthApi } from "../features/auth/api/auth-api";
 import { AuthPage } from "../features/auth/pages/AuthPage";
@@ -29,6 +31,7 @@ import { PayrollDetailPage } from "../features/payroll/pages/PayrollDetailPage";
 import { PayrollPage } from "../features/payroll/pages/PayrollPage";
 import { SalarySlipPage } from "../features/payroll/pages/SalarySlipPage";
 
+const defaultQueryClient = createAppQueryClient();
 const defaultAuthApi = createAuthApi();
 const defaultEmployeeApi = createEmployeeApi();
 const defaultSalaryComponentApi = createSalaryComponentApi();
@@ -39,6 +42,7 @@ const defaultPayrollApi = createPayrollApi();
 const defaultAnalyticsApi = createAnalyticsApi();
 
 export function App({
+  queryClient = defaultQueryClient,
   api = defaultAuthApi,
   employeeApi = defaultEmployeeApi,
   salaryComponentApi = defaultSalaryComponentApi,
@@ -48,6 +52,7 @@ export function App({
   payrollApi = defaultPayrollApi,
   analyticsApi = defaultAnalyticsApi,
 }: {
+  queryClient?: QueryClient;
   api?: AuthApi;
   employeeApi?: EmployeeApi;
   salaryComponentApi?: SalaryComponentApi;
@@ -58,38 +63,40 @@ export function App({
   analyticsApi?: AnalyticsApi;
 }) {
   return (
-    <BrowserRouter>
-      <AuthProvider api={api}>
-        <Routes>
-          <Route path="/login" element={<AuthPage mode="login" />} />
-          <Route path="/register" element={<AuthPage mode="register" />} />
-          <Route path="/workspace" element={<Navigate to="/analytics" replace />} />
-          <Route path="/employees" element={<EmployeesPage api={employeeApi} />} />
-          <Route
-            path="/employees/:id"
-            element={
-              <EmployeeDetailPage
-                api={employeeApi}
-                salaryStructureApi={salaryStructureApi}
-                salaryTemplateApi={salaryTemplateApi}
-                salaryComponentApi={salaryComponentApi}
-                payrollApi={payrollApi}
-              />
-            }
-          />
-          <Route path="/salary-components" element={<SalaryComponentsPage api={salaryComponentApi} />} />
-          <Route
-            path="/salary-templates"
-            element={<SalaryTemplatesPage api={salaryTemplateApi} componentApi={salaryComponentApi} />}
-          />
-          <Route path="/fx-rates" element={<FxRatesPage api={fxApi} />} />
-          <Route path="/payroll" element={<PayrollPage api={payrollApi} employeeApi={employeeApi} />} />
-          <Route path="/payroll/:id" element={<PayrollDetailPage api={payrollApi} />} />
-          <Route path="/payroll/:id/salary-slip" element={<SalarySlipPage api={payrollApi} />} />
-          <Route path="/analytics" element={<AnalyticsPage api={analyticsApi} />} />
-          <Route path="*" element={<Navigate to="/analytics" replace />} />
-        </Routes>
-      </AuthProvider>
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AuthProvider api={api}>
+          <Routes>
+            <Route path="/login" element={<AuthPage mode="login" />} />
+            <Route path="/register" element={<AuthPage mode="register" />} />
+            <Route path="/workspace" element={<Navigate to="/analytics" replace />} />
+            <Route path="/employees" element={<EmployeesPage api={employeeApi} />} />
+            <Route
+              path="/employees/:id"
+              element={
+                <EmployeeDetailPage
+                  api={employeeApi}
+                  salaryStructureApi={salaryStructureApi}
+                  salaryTemplateApi={salaryTemplateApi}
+                  salaryComponentApi={salaryComponentApi}
+                  payrollApi={payrollApi}
+                />
+              }
+            />
+            <Route path="/salary-components" element={<SalaryComponentsPage api={salaryComponentApi} />} />
+            <Route
+              path="/salary-templates"
+              element={<SalaryTemplatesPage api={salaryTemplateApi} componentApi={salaryComponentApi} />}
+            />
+            <Route path="/fx-rates" element={<FxRatesPage api={fxApi} />} />
+            <Route path="/payroll" element={<PayrollPage api={payrollApi} employeeApi={employeeApi} />} />
+            <Route path="/payroll/:id" element={<PayrollDetailPage api={payrollApi} />} />
+            <Route path="/payroll/:id/salary-slip" element={<SalarySlipPage api={payrollApi} />} />
+            <Route path="/analytics" element={<AnalyticsPage api={analyticsApi} />} />
+            <Route path="*" element={<Navigate to="/analytics" replace />} />
+          </Routes>
+        </AuthProvider>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }

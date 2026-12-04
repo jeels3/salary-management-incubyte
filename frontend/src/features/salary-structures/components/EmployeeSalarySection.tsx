@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Modal } from "../../../shared/components/Modal";
 import { Select } from "../../../shared/components/Select";
@@ -9,6 +10,16 @@ import {
   type PayrollApi,
 } from "../../payroll/api/payroll-api";
 import {
+  employeeNextSalaryQueryOptions,
+  payrollListQueryOptions,
+  unpaidLeaveEntriesQueryOptions,
+  useDeleteUnpaidLeaveMutation,
+  useDownloadSalarySlipPdfMutation,
+  useFetchPayrollDetailMutation,
+  useLookupSalarySlipMutation,
+  useRecordUnpaidLeaveMutation,
+} from "../../payroll/api/payroll-queries";
+import {
   formatMoneyDisplay,
   recordUnpaidLeaveDatesFormSchema,
   salarySlipLookupFormSchema,
@@ -16,23 +27,24 @@ import {
   type PayrollRecord,
   type PayrollRecordSummary,
   type SalarySlip,
-  type UnpaidLeaveEntry,
 } from "../../payroll/schemas/payroll.schemas";
 import { SalarySlipView } from "../../payroll/components/SalarySlipView";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
-import type {
-  ComponentCategory,
-  Currency,
-  SalaryComponent,
-} from "../../salary-components/schemas/salary-component.schemas";
 import {
-  SalaryTemplateApiError,
+  activeCurrenciesQueryOptions,
+  salaryComponentListQueryOptions,
+} from "../../salary-components/api/salary-component-queries";
+import type { ComponentCategory } from "../../salary-components/schemas/salary-component.schemas";
+import {
   salaryTemplateErrorMessage,
   type SalaryTemplateApi,
 } from "../../salary-templates/api/salary-template-api";
+import {
+  salaryTemplateListQueryOptions,
+  usePreviewSalaryTemplateMutation,
+} from "../../salary-templates/api/salary-template-queries";
 import type {
   SalaryCalculationResult,
-  SalaryTemplate,
   SalaryTemplateDraftItem,
 } from "../../salary-templates/schemas/salary-template.schemas";
 import {
@@ -40,6 +52,11 @@ import {
   salaryStructureErrorMessage,
   type SalaryStructureApi,
 } from "../api/salary-structure-api";
+import {
+  employeeSalaryStructuresQueryOptions,
+  useApplicableSalaryStructureMutation,
+  useSaveSalaryStructureMutation,
+} from "../api/salary-structure-queries";
 import type { SalaryStructure } from "../schemas/salary-structure.schemas";
 
 interface EmployeeSalarySectionProps {
@@ -48,7 +65,6 @@ interface EmployeeSalarySectionProps {
   templateApi: SalaryTemplateApi;
   componentApi: SalaryComponentApi;
   payrollApi: PayrollApi;
-  onUnauthorized: () => void;
 }
 
 type HistoryTab = "revisions" | "payrolls" | "unpaidLeaves" | "salarySlip";
@@ -280,18 +296,7 @@ export function EmployeeSalarySection({
   templateApi,
   componentApi,
   payrollApi,
-  onUnauthorized,
 }: EmployeeSalarySectionProps) {
-  const [structures, setStructures] = useState<SalaryStructure[]>([]);
-  const [payrollRecords, setPayrollRecords] = useState<PayrollRecordSummary[]>([]);
-  const [unpaidLeaves, setUnpaidLeaves] = useState<UnpaidLeaveEntry[]>([]);
-  const [nextSalary, setNextSalary] = useState<EmployeeNextSalary | null>(null);
-  const [currencies, setCurrencies] = useState<Currency[]>([]);
-  const [templates, setTemplates] = useState<SalaryTemplate[]>([]);
-  const [catalogComponents, setCatalogComponents] = useState<SalaryComponent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [reloadCount, setReloadCount] = useState(0);
   const [activeTab, setActiveTab] = useState<HistoryTab>("revisions");
 
   const [formOpen, setFormOpen] = useState(false);
@@ -302,10 +307,8 @@ export function EmployeeSalarySection({
   const [items, setItems] = useState<SalaryTemplateDraftItem[]>([]);
   const [selectedComponentId, setSelectedComponentId] = useState("");
   const [preview, setPreview] = useState<SalaryCalculationResult | null>(null);
-  const [previewPending, setPreviewPending] = useState(false);
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const [asOfDate, setAsOfDate] = useState("");
   const [applicableResult, setApplicableResult] = useState<{
@@ -313,10 +316,8 @@ export function EmployeeSalarySection({
     structure: SalaryStructure | null;
   } | null>(null);
   const [lookupError, setLookupError] = useState("");
-  const [lookupPending, setLookupPending] = useState(false);
 
   const [detailModal, setDetailModal] = useState<BreakdownModalData | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
 
   const currentIso = new Date().toISOString().slice(0, 10);
@@ -326,7 +327,6 @@ export function EmployeeSalarySection({
   const [leaveEndDate, setLeaveEndDate] = useState("");
   const [leavePortion, setLeavePortion] = useState<"1" | "0.5">("1");
   const [leaveReason, setLeaveReason] = useState("");
-  const [leaveSaving, setLeaveSaving] = useState(false);
   const [leaveError, setLeaveError] = useState("");
   const [leaveSuccess, setLeaveSuccess] = useState("");
 
@@ -336,8 +336,6 @@ export function EmployeeSalarySection({
   const [slipYearInput, setSlipYearInput] = useState(String(defaultSlipYear));
   const [slipMonthInput, setSlipMonthInput] = useState(String(defaultSlipMonth));
   const [salarySlip, setSalarySlip] = useState<SalarySlip | null>(null);
-  const [slipLoading, setSlipLoading] = useState(false);
-  const [slipDownloading, setSlipDownloading] = useState(false);
   const [slipError, setSlipError] = useState("");
 
   const sectionHeadingId = useId();
@@ -355,76 +353,80 @@ export function EmployeeSalarySection({
   const slipYearId = useId();
   const slipMonthId = useId();
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      structureApi.listByEmployee(employee.id, true),
-      componentApi.listCurrencies(),
-      templateApi.list({ isActive: true }),
-      componentApi.list(),
-      payrollApi.list({ employeeId: employee.id, page: 1, pageSize: 50 }),
-      payrollApi.getNextByEmployee(employee.id),
-      payrollApi.listUnpaidLeaveEntries({ employeeId: employee.id, page: 1, pageSize: 100 }),
-    ]).then(
-      ([
-        structureList,
-        currencyList,
-        templateList,
-        componentList,
-        payrollList,
-        upcomingSalary,
-        unpaidLeaveList,
-      ]) => {
-        if (cancelled) {
-          return;
-        }
-        setStructures(structureList);
-        setCurrencies(currencyList);
-        setTemplates(templateList);
-        setCatalogComponents(componentList);
-        setPayrollRecords(payrollList.items);
-        setNextSalary(upcomingSalary);
-        setUnpaidLeaves(unpaidLeaveList.items);
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "status" in error &&
-          (error as { status: number }).status === 401
-        ) {
-          onUnauthorized();
-          return;
-        }
-        setLoadError(
-          error instanceof SalaryStructureApiError
-            ? salaryStructureErrorMessage(error)
-            : error instanceof PayrollApiError
-              ? payrollErrorMessage(error)
-              : "Could not load salary information.",
-        );
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    componentApi,
-    employee.employmentPeriods.length,
-    employee.id,
-    employee.status,
-    onUnauthorized,
-    payrollApi,
-    reloadCount,
-    structureApi,
-    templateApi,
-  ]);
+  const structuresQuery = useQuery(
+    employeeSalaryStructuresQueryOptions(structureApi, employee.id, true, true),
+  );
+  const currenciesQuery = useQuery(activeCurrenciesQueryOptions(componentApi, true));
+  const templatesQuery = useQuery(
+    salaryTemplateListQueryOptions(templateApi, { isActive: true }, true),
+  );
+  const catalogComponentsQuery = useQuery(
+    salaryComponentListQueryOptions(componentApi, {}, true),
+  );
+  const payrollRecordsQuery = useQuery(
+    payrollListQueryOptions(payrollApi, { employeeId: employee.id, page: 1, pageSize: 50 }, true),
+  );
+  const nextSalaryQuery = useQuery(
+    employeeNextSalaryQueryOptions(payrollApi, employee.id, true),
+  );
+  const unpaidLeavesQuery = useQuery(
+    unpaidLeaveEntriesQueryOptions(
+      payrollApi,
+      { employeeId: employee.id, page: 1, pageSize: 100 },
+      true,
+    ),
+  );
+
+  const previewMutation = usePreviewSalaryTemplateMutation(templateApi);
+  const saveStructureMutation = useSaveSalaryStructureMutation(structureApi, employee.id);
+  const lookupMutation = useApplicableSalaryStructureMutation(structureApi, employee.id);
+  const fetchPayrollDetailMutation = useFetchPayrollDetailMutation(payrollApi);
+  const lookupSlipMutation = useLookupSalarySlipMutation(payrollApi);
+  const downloadSlipPdfMutation = useDownloadSalarySlipPdfMutation(payrollApi);
+  const recordLeaveMutation = useRecordUnpaidLeaveMutation(payrollApi);
+  const deleteLeaveMutation = useDeleteUnpaidLeaveMutation(payrollApi);
+
+  const structures = structuresQuery.data ?? [];
+  const currencies = currenciesQuery.data ?? [];
+  const templates = templatesQuery.data ?? [];
+  const catalogComponents = catalogComponentsQuery.data ?? [];
+  const payrollRecords = payrollRecordsQuery.data?.items ?? [];
+  const nextSalary = nextSalaryQuery.data ?? null;
+  const unpaidLeaves = unpaidLeavesQuery.data?.items ?? [];
+
+  const loading =
+    structuresQuery.isPending ||
+    currenciesQuery.isPending ||
+    templatesQuery.isPending ||
+    catalogComponentsQuery.isPending ||
+    payrollRecordsQuery.isPending ||
+    nextSalaryQuery.isPending ||
+    unpaidLeavesQuery.isPending;
+
+  const firstQueryError =
+    structuresQuery.error ??
+    currenciesQuery.error ??
+    templatesQuery.error ??
+    catalogComponentsQuery.error ??
+    payrollRecordsQuery.error ??
+    nextSalaryQuery.error ??
+    unpaidLeavesQuery.error;
+
+  const loadError = firstQueryError
+    ? firstQueryError instanceof SalaryStructureApiError
+      ? salaryStructureErrorMessage(firstQueryError)
+      : firstQueryError instanceof PayrollApiError
+        ? payrollErrorMessage(firstQueryError)
+        : "Could not load salary information."
+    : "";
+
+  const previewPending = previewMutation.isPending;
+  const saving = saveStructureMutation.isPending;
+  const lookupPending = lookupMutation.isPending;
+  const detailLoading = fetchPayrollDetailMutation.isPending;
+  const slipLoading = lookupSlipMutation.isPending;
+  const slipDownloading = downloadSlipPdfMutation.isPending;
+  const leaveSaving = recordLeaveMutation.isPending || deleteLeaveMutation.isPending;
 
   const activePeriod = employee.employmentPeriods[employee.employmentPeriods.length - 1];
   const currentPeriodStructures = activePeriod
@@ -552,19 +554,12 @@ export function EmployeeSalarySection({
       setFormError("Add at least the BASIC component before previewing.");
       return;
     }
-    setPreviewPending(true);
     try {
-      const result = await templateApi.preview({ currencyCode, components: items });
+      const result = await previewMutation.mutateAsync({ currencyCode, components: items });
       setPreview(result);
     } catch (error) {
-      if (error instanceof SalaryTemplateApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setPreview(null);
       setFormError(salaryTemplateErrorMessage(error));
-    } finally {
-      setPreviewPending(false);
     }
   }
 
@@ -581,16 +576,18 @@ export function EmployeeSalarySection({
       return;
     }
 
-    setSaving(true);
     try {
       if (isEditing) {
-        await structureApi.update(editingStructure.id, {
+        await saveStructureMutation.mutateAsync({
+          mode: "update",
+          structureId: editingStructure.id,
           sourceTemplateId: sourceTemplateId || null,
           currencyCode,
           components: items,
         });
       } else {
-        await structureApi.assign(employee.id, {
+        await saveStructureMutation.mutateAsync({
+          mode: "assign",
           sourceTemplateId: sourceTemplateId || null,
           currencyCode,
           effectiveFrom,
@@ -607,16 +604,8 @@ export function EmployeeSalarySection({
             ? "Salary structure assigned."
             : "Salary revision saved.",
       );
-      setLoading(true);
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof SalaryStructureApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setFormError(salaryStructureErrorMessage(error));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -627,35 +616,21 @@ export function EmployeeSalarySection({
       setLookupError("Choose a date to look up.");
       return;
     }
-    setLookupPending(true);
     try {
-      const found = await structureApi.getApplicable(employee.id, asOfDate.trim());
+      const found = await lookupMutation.mutateAsync(asOfDate.trim());
       setApplicableResult({ checkedDate: asOfDate.trim(), structure: found });
     } catch (error) {
-      if (error instanceof SalaryStructureApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setLookupError(salaryStructureErrorMessage(error));
-    } finally {
-      setLookupPending(false);
     }
   }
 
   async function handleOpenPayrollDetail(summary: PayrollRecordSummary) {
     setDetailError("");
-    setDetailLoading(true);
     try {
-      const record = await payrollApi.getById(summary.id);
+      const record = await fetchPayrollDetailMutation.mutateAsync(summary.id);
       setDetailModal(buildPayrollBreakdown(record));
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setDetailError(payrollErrorMessage(error));
-    } finally {
-      setDetailLoading(false);
     }
   }
 
@@ -672,23 +647,16 @@ export function EmployeeSalarySection({
       return;
     }
 
-    setSlipLoading(true);
     try {
-      const loaded = await payrollApi.getSalarySlip(
-        employee.id,
-        parsed.data.periodYear,
-        parsed.data.periodMonth,
-      );
+      const loaded = await lookupSlipMutation.mutateAsync({
+        employeeId: employee.id,
+        periodYear: parsed.data.periodYear,
+        periodMonth: parsed.data.periodMonth,
+      });
       setSalarySlip(loaded);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setSalarySlip(null);
       setSlipError(payrollErrorMessage(error));
-    } finally {
-      setSlipLoading(false);
     }
   }
 
@@ -697,21 +665,15 @@ export function EmployeeSalarySection({
       return;
     }
     setSlipError("");
-    setSlipDownloading(true);
     try {
-      await payrollApi.downloadSalarySlipPdf(
-        employee.id,
-        salarySlip.periodYear,
-        salarySlip.periodMonth,
-      );
+      await downloadSlipPdfMutation.mutateAsync({
+        mode: "byPeriod",
+        employeeId: employee.id,
+        periodYear: salarySlip.periodYear,
+        periodMonth: salarySlip.periodMonth,
+      });
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setSlipError(payrollErrorMessage(error));
-    } finally {
-      setSlipDownloading(false);
     }
   }
 
@@ -729,9 +691,8 @@ export function EmployeeSalarySection({
       setLeaveError(parsed.error.issues[0]?.message ?? "Check the unpaid leave inputs.");
       return;
     }
-    setLeaveSaving(true);
     try {
-      const saved = await payrollApi.recordUnpaidLeaveDates({
+      const saved = await recordLeaveMutation.mutateAsync({
         employeeId: employee.id,
         startDate: parsed.data.startDate,
         endDate: parsed.data.endDate || undefined,
@@ -745,34 +706,22 @@ export function EmployeeSalarySection({
       );
       setLeaveEndDate("");
       setLeaveReason("");
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setLeaveError(payrollErrorMessage(error));
-    } finally {
-      setLeaveSaving(false);
     }
   }
 
   async function handleRemoveUnpaidLeave(leaveDate: string) {
     setLeaveError("");
     setLeaveSuccess("");
-    setLeaveSaving(true);
     try {
-      await payrollApi.deleteUnpaidLeaveEntry(employee.id, leaveDate);
+      await deleteLeaveMutation.mutateAsync({
+        employeeId: employee.id,
+        leaveDate,
+      });
       setLeaveSuccess(`Removed unpaid leave on ${leaveDate}.`);
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setLeaveError(payrollErrorMessage(error));
-    } finally {
-      setLeaveSaving(false);
     }
   }
 

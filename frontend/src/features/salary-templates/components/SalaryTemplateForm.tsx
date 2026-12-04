@@ -7,10 +7,13 @@ import type {
   SalaryComponent,
 } from "../../salary-components/schemas/salary-component.schemas";
 import {
-  SalaryTemplateApiError,
   salaryTemplateErrorMessage,
   type SalaryTemplateApi,
 } from "../api/salary-template-api";
+import {
+  usePreviewSalaryTemplateMutation,
+  useSaveSalaryTemplateMutation,
+} from "../api/salary-template-queries";
 import type {
   SalaryCalculationResult,
   SalaryTemplate,
@@ -24,7 +27,6 @@ interface SalaryTemplateFormProps {
   editingTemplate: SalaryTemplate | null;
   onSaved: (template: SalaryTemplate, mode: "create" | "edit") => void;
   onCancel: () => void;
-  onUnauthorized: () => void;
 }
 
 const categoryLabels: Record<ComponentCategory, string> = {
@@ -40,7 +42,6 @@ export function SalaryTemplateForm({
   editingTemplate,
   onSaved,
   onCancel,
-  onUnauthorized,
 }: SalaryTemplateFormProps) {
   const isEditing = editingTemplate !== null;
   const [name, setName] = useState(editingTemplate?.name ?? "");
@@ -60,9 +61,11 @@ export function SalaryTemplateForm({
   );
   const [selectedComponentId, setSelectedComponentId] = useState("");
   const [preview, setPreview] = useState<SalaryCalculationResult | null>(null);
-  const [previewPending, setPreviewPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [pending, setPending] = useState(false);
+  const previewMutation = usePreviewSalaryTemplateMutation(api);
+  const saveMutation = useSaveSalaryTemplateMutation(api);
+  const previewPending = previewMutation.isPending;
+  const pending = saveMutation.isPending;
 
   const previewHeadingId = useId();
   const nameId = useId();
@@ -116,19 +119,12 @@ export function SalaryTemplateForm({
       setErrorMessage("Add at least BASIC component before previewing salary.");
       return;
     }
-    setPreviewPending(true);
     try {
-      const result = await api.preview({ currencyCode, components: items });
+      const result = await previewMutation.mutateAsync({ currencyCode, components: items });
       setPreview(result);
     } catch (error) {
-      if (error instanceof SalaryTemplateApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setPreview(null);
       setErrorMessage(salaryTemplateErrorMessage(error));
-    } finally {
-      setPreviewPending(false);
     }
   }
 
@@ -144,32 +140,20 @@ export function SalaryTemplateForm({
       return;
     }
 
-    setPending(true);
     try {
-      const saved = isEditing
-        ? await api.update(editingTemplate.id, {
-            name,
-            description,
-            currencyCode,
-            isActive,
-            components: items,
-          })
-        : await api.create({
-            name,
-            description,
-            currencyCode,
-            isActive,
-            components: items,
-          });
+      const saved = await saveMutation.mutateAsync({
+        id: editingTemplate?.id,
+        payload: {
+          name,
+          description,
+          currencyCode,
+          isActive,
+          components: items,
+        },
+      });
       onSaved(saved, isEditing ? "edit" : "create");
     } catch (error) {
-      if (error instanceof SalaryTemplateApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
       setErrorMessage(salaryTemplateErrorMessage(error));
-    } finally {
-      setPending(false);
     }
   }
 

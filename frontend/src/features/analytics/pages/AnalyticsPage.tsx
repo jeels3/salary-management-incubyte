@@ -1,15 +1,16 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import {
-  AnalyticsApiError,
   analyticsErrorMessage,
   type AnalyticsApi,
   type AnalyticsFilters,
 } from "../api/analytics-api";
-import type { AnalyticsMetric, SalaryAnalyticsReport } from "../schemas/analytics.schemas";
+import { analyticsReportQueryOptions } from "../api/analytics-queries";
+import type { AnalyticsMetric } from "../schemas/analytics.schemas";
 
 const metricLabels: Record<AnalyticsMetric, string> = {
   gross: "Gross",
@@ -38,7 +39,7 @@ function formatPeriodValue(year: number, month: number): string {
 }
 
 export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
-  const { session, expireSession } = useAuth();
+  const { session } = useAuth();
   const location = useLocation();
 
   const [draftMetric, setDraftMetric] = useState<AnalyticsMetric>("gross");
@@ -50,10 +51,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
   const [draftMinUsd, setDraftMinUsd] = useState("");
   const [draftMaxUsd, setDraftMaxUsd] = useState("");
   const [appliedFilters, setAppliedFilters] = useState<AnalyticsFilters>(defaultFilters);
-
-  const [report, setReport] = useState<SalaryAnalyticsReport | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  const [validationError, setValidationError] = useState("");
 
   const filtersHeadingId = useId();
   const summaryHeadingId = useId();
@@ -66,36 +64,14 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
   const minUsdId = useId();
   const maxUsdId = useId();
 
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    api.getSalaryAnalytics(appliedFilters).then(
-      (loaded) => {
-        if (cancelled) {
-          return;
-        }
-        setReport(loaded);
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof AnalyticsApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setLoadError(analyticsErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, appliedFilters, expireSession, location.key, session]);
+  const analyticsQuery = useQuery(
+    analyticsReportQueryOptions(api, appliedFilters, location.key, Boolean(session)),
+  );
+  const report = analyticsQuery.data ?? null;
+  const loading = analyticsQuery.isPending;
+  const loadError =
+    validationError ||
+    (analyticsQuery.isError ? analyticsErrorMessage(analyticsQuery.error) : "");
 
   function handleApplyFilters(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,11 +79,11 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
     const max = draftMaxUsd.trim();
     const numericPattern = /^\d+(?:\.\d{1,4})?$/;
     if ((min && !numericPattern.test(min)) || (max && !numericPattern.test(max))) {
-      setLoadError("Enter valid non-negative USD salary thresholds.");
+      setValidationError("Enter valid non-negative USD salary thresholds.");
       return;
     }
     if (min && max && Number(min) > Number(max)) {
-      setLoadError("Minimum USD salary cannot exceed maximum USD salary.");
+      setValidationError("Minimum USD salary cannot exceed maximum USD salary.");
       return;
     }
 
@@ -119,8 +95,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
       periodMonth = Number(m);
     }
 
-    setLoadError("");
-    setLoading(true);
+    setValidationError("");
     setAppliedFilters({
       metric: draftMetric,
       periodYear,
@@ -145,8 +120,7 @@ export function AnalyticsPage({ api }: { api: AnalyticsApi }) {
     setDraftEmployeeStatus("");
     setDraftMinUsd("");
     setDraftMaxUsd("");
-    setLoadError("");
-    setLoading(true);
+    setValidationError("");
     setAppliedFilters(defaultFilters);
   }
 

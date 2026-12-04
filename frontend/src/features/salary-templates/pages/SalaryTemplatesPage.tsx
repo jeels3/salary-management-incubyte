@@ -1,14 +1,19 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
 import type { SalaryComponentApi } from "../../salary-components/api/salary-component-api";
-import type { Currency, SalaryComponent } from "../../salary-components/schemas/salary-component.schemas";
+import {
+  activeCurrenciesQueryOptions,
+  salaryComponentListQueryOptions,
+} from "../../salary-components/api/salary-component-queries";
 import {
   SalaryTemplateApiError,
   salaryTemplateErrorMessage,
   type SalaryTemplateApi,
 } from "../api/salary-template-api";
+import { salaryTemplateListQueryOptions } from "../api/salary-template-queries";
 import { SalaryTemplateForm } from "../components/SalaryTemplateForm";
 import type { SalaryTemplate, SalaryTemplateFilters } from "../schemas/salary-template.schemas";
 
@@ -24,77 +29,43 @@ export function SalaryTemplatesPage({
   api: SalaryTemplateApi;
   componentApi: SalaryComponentApi;
 }) {
-  const { session, expireSession } = useAuth();
-  const [currencies, setCurrencies] = useState<Currency[]>([]);
-  const [catalogComponents, setCatalogComponents] = useState<SalaryComponent[]>([]);
-  const [templates, setTemplates] = useState<SalaryTemplate[]>([]);
+  const { session } = useAuth();
   const [draftFilters, setDraftFilters] = useState<SalaryTemplateFilters>(defaultFilters);
   const [appliedFilters, setAppliedFilters] = useState<SalaryTemplateFilters>(defaultFilters);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<SalaryTemplate | null>(null);
-  const [reloadCount, setReloadCount] = useState(0);
 
   const searchId = useId();
   const currencyId = useId();
   const statusId = useId();
 
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    Promise.all([
-      componentApi.listCurrencies(),
-      componentApi.list(),
-      api.list(appliedFilters),
-    ]).then(
-      ([currencyList, componentList, templateList]) => {
-        if (cancelled) {
-          return;
-        }
-        setCurrencies(currencyList);
-        setCatalogComponents(componentList);
-        setTemplates(templateList);
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "status" in error &&
-          (error as { status: number }).status === 401
-        ) {
-          expireSession();
-          return;
-        }
-        setLoadError(
-          error instanceof SalaryTemplateApiError
-            ? salaryTemplateErrorMessage(error)
-            : "Something went wrong. Please try again.",
-        );
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, appliedFilters, componentApi, expireSession, reloadCount, session]);
+  const currenciesQuery = useQuery(activeCurrenciesQueryOptions(componentApi, Boolean(session)));
+  const componentsQuery = useQuery(
+    salaryComponentListQueryOptions(componentApi, {}, Boolean(session)),
+  );
+  const templatesQuery = useQuery(
+    salaryTemplateListQueryOptions(api, appliedFilters, Boolean(session)),
+  );
+
+  const currencies = currenciesQuery.data ?? [];
+  const catalogComponents = componentsQuery.data ?? [];
+  const templates = templatesQuery.data ?? [];
+  const loading =
+    currenciesQuery.isPending || componentsQuery.isPending || templatesQuery.isPending;
+  const queryError = templatesQuery.error ?? componentsQuery.error ?? currenciesQuery.error;
+  const loadError = queryError
+    ? queryError instanceof SalaryTemplateApiError
+      ? salaryTemplateErrorMessage(queryError)
+      : "Something went wrong. Please try again."
+    : "";
 
   function handleFilterSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
     setAppliedFilters({ ...draftFilters });
   }
 
   function handleResetFilters() {
-    setLoading(true);
     setDraftFilters(defaultFilters);
     setAppliedFilters(defaultFilters);
   }
@@ -113,7 +84,6 @@ export function SalaryTemplatesPage({
           currencies={currencies}
           catalogComponents={catalogComponents}
           editingTemplate={editingTemplate}
-          onUnauthorized={expireSession}
           onCancel={() => {
             setFormOpen(false);
             setEditingTemplate(null);
@@ -126,8 +96,6 @@ export function SalaryTemplatesPage({
                 ? `Created template ${saved.name} (${saved.currencyCode}).`
                 : `Updated template ${saved.name}.`,
             );
-            setLoading(true);
-            setReloadCount((count) => count + 1);
           }}
         />
       )}
@@ -204,6 +172,7 @@ export function SalaryTemplatesPage({
           <button
             type="button"
             className="primary-button inline-button compact-action-button"
+            disabled={currenciesQuery.isPending || componentsQuery.isPending}
             onClick={() => {
               setStatusMessage("");
               setEditingTemplate(null);
@@ -251,6 +220,7 @@ export function SalaryTemplatesPage({
                       <button
                         type="button"
                         className="secondary-button compact-button"
+                        disabled={currenciesQuery.isPending || componentsQuery.isPending}
                         onClick={() => {
                           setStatusMessage("");
                           setEditingTemplate(template);

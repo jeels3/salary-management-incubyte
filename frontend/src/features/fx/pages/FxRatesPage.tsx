@@ -1,15 +1,23 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
 import { useAuth } from "../../auth/state/auth-context";
-import { FxApiError, fxErrorMessage, type FxApi } from "../api/fx-api";
+import { fxErrorMessage, type FxApi } from "../api/fx-api";
+import {
+  allCurrenciesQueryOptions,
+  fxRateListQueryOptions,
+  useConvertToUsdMutation,
+  useCreateCurrencyMutation,
+  useCreateFxRateMutation,
+  useToggleCurrencyMutation,
+} from "../api/fx-queries";
 import {
   currencyFormSchema,
   fxConvertFormSchema,
   fxRateFormSchema,
   type Currency,
   type FxConversionResult,
-  type FxRate,
 } from "../schemas/fx.schemas";
 
 function formatLocalDate(date: Date): string {
@@ -20,31 +28,22 @@ function formatLocalDate(date: Date): string {
 }
 
 export function FxRatesPage({ api }: { api: FxApi }) {
-  const { session, expireSession } = useAuth();
+  const { session } = useAuth();
   const today = formatLocalDate(new Date());
-
-  const [currencies, setCurrencies] = useState<Currency[]>([]);
-  const [fxRates, setFxRates] = useState<FxRate[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [reloadCount, setReloadCount] = useState(0);
 
   const [currencyCode, setCurrencyCode] = useState("");
   const [currencyName, setCurrencyName] = useState("");
   const [decimalPrecision, setDecimalPrecision] = useState("2");
   const [currencyError, setCurrencyError] = useState("");
   const [currencySuccess, setCurrencySuccess] = useState("");
-  const [currencySubmitting, setCurrencySubmitting] = useState(false);
-  const [togglingCode, setTogglingCode] = useState<string | null>(null);
 
   const [rateCurrencyCode, setRateCurrencyCode] = useState("");
   const [ratePerUsd, setRatePerUsd] = useState("");
   const [rateEffectiveDate, setRateEffectiveDate] = useState(today);
   const [rateError, setRateError] = useState("");
   const [rateSuccess, setRateSuccess] = useState("");
-  const [rateSubmitting, setRateSubmitting] = useState(false);
 
-  const [convertCurrencyCode, setConvertCurrencyCode] = useState("USD");
+  const [convertCurrencyCode, setConvertCurrencyCode] = useState("");
   const [convertAmount, setConvertAmount] = useState("");
   const [convertAsOf, setConvertAsOf] = useState(today);
   const [convertError, setConvertError] = useState("");
@@ -54,7 +53,6 @@ export function FxRatesPage({ api }: { api: FxApi }) {
     asOf: string;
     result: FxConversionResult;
   } | null>(null);
-  const [converting, setConverting] = useState(false);
 
   const currencySectionHeadingId = useId();
   const rateSectionHeadingId = useId();
@@ -69,52 +67,36 @@ export function FxRatesPage({ api }: { api: FxApi }) {
   const convertAmountId = useId();
   const convertDateId = useId();
 
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    Promise.all([api.listCurrencies(true), api.listFxRates()]).then(
-      ([currencyList, rateList]) => {
-        if (cancelled) {
-          return;
-        }
-        setCurrencies(currencyList);
-        setFxRates(rateList);
-        setRateCurrencyCode((current) => {
-          if (current && currencyList.some((c) => c.isActive && c.code !== "USD" && c.code === current)) {
-            return current;
-          }
-          return currencyList.find((c) => c.isActive && c.code !== "USD")?.code ?? "";
-        });
-        setConvertCurrencyCode((current) => {
-          if (current && currencyList.some((c) => c.isActive && c.code === current)) {
-            return current;
-          }
-          return currencyList.find((c) => c.isActive)?.code ?? "USD";
-        });
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof FxApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setLoadError(fxErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, expireSession, reloadCount, session]);
+  const currenciesQuery = useQuery(allCurrenciesQueryOptions(api, Boolean(session)));
+  const fxRatesQuery = useQuery(fxRateListQueryOptions(api, {}, Boolean(session)));
+  const createCurrencyMutation = useCreateCurrencyMutation(api);
+  const toggleCurrencyMutation = useToggleCurrencyMutation(api);
+  const createFxRateMutation = useCreateFxRateMutation(api);
+  const convertMutation = useConvertToUsdMutation(api);
+
+  const currencies = currenciesQuery.data ?? [];
+  const fxRates = fxRatesQuery.data ?? [];
+  const loading = currenciesQuery.isPending || fxRatesQuery.isPending;
+  const queryError = currenciesQuery.error ?? fxRatesQuery.error;
+  const loadError = queryError ? fxErrorMessage(queryError) : "";
+
+  const currencySubmitting = createCurrencyMutation.isPending;
+  const togglingCode = toggleCurrencyMutation.isPending
+    ? toggleCurrencyMutation.variables.code
+    : null;
+  const rateSubmitting = createFxRateMutation.isPending;
+  const converting = convertMutation.isPending;
 
   const activeCurrencies = currencies.filter((currency) => currency.isActive);
   const activeNonUsdCurrencies = activeCurrencies.filter((currency) => currency.code !== "USD");
+  const selectedRateCurrencyCode =
+    rateCurrencyCode && activeNonUsdCurrencies.some((c) => c.code === rateCurrencyCode)
+      ? rateCurrencyCode
+      : (activeNonUsdCurrencies[0]?.code ?? "");
+  const selectedConvertCurrencyCode =
+    convertCurrencyCode && activeCurrencies.some((c) => c.code === convertCurrencyCode)
+      ? convertCurrencyCode
+      : (activeCurrencies[0]?.code ?? "USD");
 
   async function handleCreateCurrency(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -134,23 +116,15 @@ export function FxRatesPage({ api }: { api: FxApi }) {
       return;
     }
 
-    setCurrencySubmitting(true);
     try {
-      const created = await api.createCurrency(parsed.data);
+      const created = await createCurrencyMutation.mutateAsync(parsed.data);
       setCurrencyCode("");
       setCurrencyName("");
       setDecimalPrecision("2");
       setCurrencySuccess(`Added currency ${created.code} (${created.name}).`);
       setRateCurrencyCode(created.code);
-      setReloadCount((count) => count + 1);
     } catch (error) {
-      if (error instanceof FxApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setCurrencyError(fxErrorMessage(error));
-    } finally {
-      setCurrencySubmitting(false);
     }
   }
 
@@ -160,23 +134,16 @@ export function FxRatesPage({ api }: { api: FxApi }) {
     }
     setCurrencyError("");
     setCurrencySuccess("");
-    setTogglingCode(currency.code);
     try {
-      const updated = await api.updateCurrency(currency.code, {
+      const updated = await toggleCurrencyMutation.mutateAsync({
+        code: currency.code,
         isActive: !currency.isActive,
       });
       setCurrencySuccess(
         `${updated.code} is now ${updated.isActive ? "active" : "inactive"}.`,
       );
-      setReloadCount((count) => count + 1);
     } catch (error) {
-      if (error instanceof FxApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setCurrencyError(fxErrorMessage(error));
-    } finally {
-      setTogglingCode(null);
     }
   }
 
@@ -188,7 +155,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
     setRateError("");
     setRateSuccess("");
     const parsed = fxRateFormSchema.safeParse({
-      currencyCode: rateCurrencyCode,
+      currencyCode: selectedRateCurrencyCode,
       ratePerUsd,
       effectiveDate: rateEffectiveDate,
     });
@@ -197,22 +164,14 @@ export function FxRatesPage({ api }: { api: FxApi }) {
       return;
     }
 
-    setRateSubmitting(true);
     try {
-      const created = await api.createFxRate(parsed.data);
+      const created = await createFxRateMutation.mutateAsync(parsed.data);
       setRatePerUsd("");
       setRateSuccess(
         `Saved FX rate 1 USD = ${created.ratePerUsd} ${created.currencyCode} effective ${created.effectiveDate}.`,
       );
-      setReloadCount((count) => count + 1);
     } catch (error) {
-      if (error instanceof FxApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setRateError(fxErrorMessage(error));
-    } finally {
-      setRateSubmitting(false);
     }
   }
 
@@ -223,7 +182,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
     }
     setConvertError("");
     const parsed = fxConvertFormSchema.safeParse({
-      currencyCode: convertCurrencyCode,
+      currencyCode: selectedConvertCurrencyCode,
       amount: convertAmount,
       asOf: convertAsOf,
     });
@@ -232,9 +191,8 @@ export function FxRatesPage({ api }: { api: FxApi }) {
       return;
     }
 
-    setConverting(true);
     try {
-      const result = await api.convertToUsd(parsed.data);
+      const result = await convertMutation.mutateAsync(parsed.data);
       setConvertResult({
         currencyCode: parsed.data.currencyCode.toUpperCase(),
         amount: parsed.data.amount,
@@ -242,13 +200,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
         result,
       });
     } catch (error) {
-      if (error instanceof FxApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setConvertError(fxErrorMessage(error));
-    } finally {
-      setConverting(false);
     }
   }
 
@@ -274,7 +226,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
               <label htmlFor={convertCurrencyId}>Currency</label>
               <Select
                 id={convertCurrencyId}
-                value={convertCurrencyCode}
+                value={selectedConvertCurrencyCode}
                 onChange={(nextValue) => setConvertCurrencyCode(nextValue)}
                 options={activeCurrencies.map((currency) => ({
                   value: currency.code,
@@ -461,7 +413,7 @@ export function FxRatesPage({ api }: { api: FxApi }) {
                 <label htmlFor={rateCurrencyId}>Currency</label>
                 <Select
                   id={rateCurrencyId}
-                  value={rateCurrencyCode}
+                  value={selectedRateCurrencyCode}
                   disabled={activeNonUsdCurrencies.length === 0}
                   placeholder="No non-USD currency"
                   onChange={(nextValue) => setRateCurrencyCode(nextValue)}

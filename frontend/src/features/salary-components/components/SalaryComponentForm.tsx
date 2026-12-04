@@ -2,10 +2,10 @@ import { useId, useState } from "react";
 import { Modal } from "../../../shared/components/Modal";
 import { Select } from "../../../shared/components/Select";
 import {
-  SalaryComponentApiError,
   salaryComponentErrorMessage,
   type SalaryComponentApi,
 } from "../api/salary-component-api";
+import { useSaveSalaryComponentMutation } from "../api/salary-component-queries";
 import {
   salaryComponentFormSchema,
   type CalculationType,
@@ -22,7 +22,6 @@ interface SalaryComponentFormProps {
   editingComponent: SalaryComponent | null;
   onSaved: (component: SalaryComponent, mode: "create" | "edit") => void;
   onCancel: () => void;
-  onUnauthorized: () => void;
 }
 
 function createInitialValues(
@@ -63,15 +62,18 @@ export function SalaryComponentForm({
   editingComponent,
   onSaved,
   onCancel,
-  onUnauthorized,
 }: SalaryComponentFormProps) {
   const isEditing = editingComponent !== null;
   const [values, setValues] = useState<SalaryComponentFormValues>(() =>
     createInitialValues(editingComponent, currencies),
   );
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof SalaryComponentFormValues, string>>>({});
-  const [submitError, setSubmitError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [validationError, setValidationError] = useState("");
+  const saveMutation = useSaveSalaryComponentMutation(api);
+  const pending = saveMutation.isPending;
+  const submitError =
+    validationError ||
+    (saveMutation.isError ? salaryComponentErrorMessage(saveMutation.error) : "");
 
   const codeId = useId();
   const nameId = useId();
@@ -87,12 +89,14 @@ export function SalaryComponentForm({
   function updateField<K extends keyof SalaryComponentFormValues>(field: K, value: SalaryComponentFormValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
-    setSubmitError("");
+    setValidationError("");
+    saveMutation.reset();
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitError("");
+    setValidationError("");
+    saveMutation.reset();
     const parsed = salaryComponentFormSchema.safeParse(values);
     if (!parsed.success) {
       const nextErrors: Partial<Record<keyof SalaryComponentFormValues, string>> = {};
@@ -108,25 +112,19 @@ export function SalaryComponentForm({
       }
       setFieldErrors(nextErrors);
       if (firstAlert) {
-        setSubmitError(firstAlert);
+        setValidationError(firstAlert);
       }
       return;
     }
 
-    setPending(true);
     try {
-      const saved = isEditing
-        ? await api.update(editingComponent.id, parsed.data)
-        : await api.create(parsed.data);
+      const saved = await saveMutation.mutateAsync({
+        id: editingComponent?.id,
+        values: parsed.data,
+      });
       onSaved(saved, isEditing ? "edit" : "create");
-    } catch (error) {
-      if (error instanceof SalaryComponentApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      setSubmitError(salaryComponentErrorMessage(error));
-    } finally {
-      setPending(false);
+    } catch {
+      return;
     }
   }
 
@@ -203,7 +201,8 @@ export function SalaryComponentForm({
                   percentageBasis: undefined,
                   defaultCurrencyCode: undefined,
                 }));
-                setSubmitError("");
+                setValidationError("");
+                saveMutation.reset();
               }}
               options={[
                 { value: "FIXED", label: "Fixed amount" },

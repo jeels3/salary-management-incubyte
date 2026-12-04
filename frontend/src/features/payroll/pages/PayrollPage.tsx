@@ -1,22 +1,32 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Select } from "../../../shared/components/Select";
 import { WorkspaceLayout } from "../../../shared/components/WorkspaceLayout";
+import { analyticsKeys, payrollKeys } from "../../../shared/api/query-keys";
 import { useAuth } from "../../auth/state/auth-context";
 import type { EmployeeApi } from "../../employees/api/employee-api";
-import type { Employee } from "../../employees/schemas/employee.schemas";
+import { employeeListQueryOptions } from "../../employees/api/employee-queries";
 import {
-  PayrollApiError,
   payrollErrorMessage,
   type PayrollApi,
   type PayrollFilters,
 } from "../api/payroll-api";
 import {
+  payrollListQueryOptions,
+  payrollRunQueryOptions,
+  unpaidLeaveEntriesQueryOptions,
+  useDeleteUnpaidLeaveMutation,
+  useFinalizePayrollMutation,
+  useFinalizePayrollPeriodMutation,
+  useGeneratePayrollMutation,
+  useRecalculatePayrollMutation,
+  useRecordUnpaidLeaveMutation,
+} from "../api/payroll-queries";
+import {
   formatMoneyDisplay,
   generatePayrollFormSchema,
   recordUnpaidLeaveDatesFormSchema,
-  type ListPayrollResult,
-  type ListUnpaidLeaveEntriesResult,
   type PayrollRun,
   type PayrollStatus,
 } from "../schemas/payroll.schemas";
@@ -46,16 +56,16 @@ function getPreviousMonthDefaults(): { year: number; month: number } {
 }
 
 export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi?: EmployeeApi }) {
-  const { session, expireSession } = useAuth();
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
   const defaults = getPreviousMonthDefaults();
 
   const [periodYear, setPeriodYear] = useState(String(defaults.year));
   const [periodMonth, setPeriodMonth] = useState(String(defaults.month));
   const [paydayDay, setPaydayDay] = useState("5");
-  const [generating, setGenerating] = useState(false);
-  const [generateError, setGenerateError] = useState("");
-  const [generateStatus, setGenerateStatus] = useState("");
-  const [activeRun, setActiveRun] = useState<PayrollRun | null>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [generateValidationError, setGenerateValidationError] = useState("");
+  const handledRunIdRef = useRef<string | null>(null);
 
   const [draftFilterYear, setDraftFilterYear] = useState("");
   const [draftFilterMonth, setDraftFilterMonth] = useState("");
@@ -63,17 +73,9 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
   const [draftSearch, setDraftSearch] = useState("");
   const [appliedFilters, setAppliedFilters] = useState<PayrollFilters>({ page: 1, pageSize: 25 });
 
-  const [payrollData, setPayrollData] = useState<ListPayrollResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [actionStatus, setActionStatus] = useState("");
-  const [busyRecordId, setBusyRecordId] = useState<string | null>(null);
-  const [bulkFinalizing, setBulkFinalizing] = useState(false);
-  const [reloadCount, setReloadCount] = useState(0);
 
-  const [unpaidLeaves, setUnpaidLeaves] = useState<ListUnpaidLeaveEntriesResult | null>(null);
-  const [leaveEmployees, setLeaveEmployees] = useState<Employee[]>([]);
   const [leaveEmployeeSearch, setLeaveEmployeeSearch] = useState("");
   const [leaveEmployeeId, setLeaveEmployeeId] = useState("");
   const defaultLeaveDate = `${defaults.year}-${String(defaults.month).padStart(2, "0")}-01`;
@@ -81,7 +83,6 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
   const [leaveEndDate, setLeaveEndDate] = useState("");
   const [leavePortion, setLeavePortion] = useState<"1" | "0.5">("1");
   const [leaveReason, setLeaveReason] = useState("");
-  const [leaveSaving, setLeaveSaving] = useState(false);
   const [leaveError, setLeaveError] = useState("");
   const [leaveStatus, setLeaveStatus] = useState("");
 
@@ -102,190 +103,137 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
   const leavePortionId = useId();
   const leaveReasonId = useId();
 
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    api.list(appliedFilters).then(
-      (result) => {
-        if (cancelled) {
-          return;
-        }
-        setPayrollData(result);
-        setLoadError("");
-        setLoading(false);
-      },
-      (error) => {
-        if (cancelled) {
-          return;
-        }
-        if (error instanceof PayrollApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setLoadError(payrollErrorMessage(error));
-        setLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, appliedFilters, expireSession, reloadCount, session]);
-
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    let cancelled = false;
-    api
-      .listUnpaidLeaveEntries({
+  const payrollQuery = useQuery(
+    payrollListQueryOptions(api, appliedFilters, Boolean(session)),
+  );
+  const unpaidLeavesQuery = useQuery(
+    unpaidLeaveEntriesQueryOptions(
+      api,
+      {
         periodYear: appliedFilters.periodYear,
         periodMonth: appliedFilters.periodMonth,
         search: appliedFilters.search,
         page: 1,
         pageSize: 50,
-      })
-      .then(
-        (result) => {
-          if (!cancelled) {
-            setUnpaidLeaves(result);
-          }
-        },
-        (error) => {
-          if (cancelled) {
-            return;
-          }
-          if (error instanceof PayrollApiError && error.status === 401) {
-            expireSession();
-          }
-        },
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, appliedFilters.periodMonth, appliedFilters.periodYear, appliedFilters.search, expireSession, reloadCount, session]);
-
-  useEffect(() => {
-    if (!session || !employeeApi) {
-      return;
-    }
-    let cancelled = false;
-    employeeApi
-      .list({
+      },
+      Boolean(session),
+    ),
+  );
+  const leaveEmployeesQuery = useQuery({
+    ...employeeListQueryOptions(
+      employeeApi as EmployeeApi,
+      {
         status: "ACTIVE",
         search: leaveEmployeeSearch.trim() || undefined,
         sortBy: "employeeCode",
         sortOrder: "asc",
         page: 1,
         pageSize: 50,
-      })
-      .then(
-        (result) => {
-          if (!cancelled) {
-            setLeaveEmployees(result.items);
-            setLeaveEmployeeId((current) =>
-              result.items.some((item) => item.id === current) ? current : (result.items[0]?.id ?? ""),
-            );
-          }
-        },
-        () => {
-          if (!cancelled) {
-            setLeaveEmployees([]);
-          }
-        },
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [employeeApi, leaveEmployeeSearch, session]);
-
-  useEffect(() => {
-    if (!session || !activeRun || (activeRun.status !== "QUEUED" && activeRun.status !== "RUNNING")) {
+      },
+      Boolean(session && employeeApi),
+    ),
+  });
+  function applyCompletedRun(nextRun: PayrollRun) {
+    if (nextRun.status !== "COMPLETED" || handledRunIdRef.current === nextRun.id) {
       return;
     }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      api.getRun(activeRun.id).then(
-        (nextRun) => {
-          if (cancelled) {
-            return;
-          }
-          setActiveRun(nextRun);
-          if (nextRun.status === "RUNNING") {
-            setGenerateStatus(
-              `Processing payroll batches (${nextRun.completedBatches} of ${nextRun.totalBatches})...`,
-            );
-          } else if (nextRun.status === "COMPLETED") {
-            setGenerating(false);
-            setGenerateStatus(
-              `Payroll run complete (Payday ${nextRun.paydayDate}): created ${nextRun.createdCount}, recalculated ${nextRun.recalculatedCount}, skipped ${nextRun.skippedCount}.`,
-            );
-            setDraftFilterYear(String(nextRun.periodYear));
-            setDraftFilterMonth(String(nextRun.periodMonth));
-            setLoading(true);
-            setAppliedFilters({
-              periodYear: nextRun.periodYear,
-              periodMonth: nextRun.periodMonth,
-              page: 1,
-              pageSize: 25,
-            });
-            setReloadCount((c) => c + 1);
-          } else if (nextRun.status === "FAILED") {
-            setGenerating(false);
-            setGenerateStatus("");
-            setGenerateError(nextRun.errorMessage ?? "Payroll generation run failed.");
-          }
-        },
-        (error) => {
-          if (cancelled) {
-            return;
-          }
-          setGenerating(false);
-          if (error instanceof PayrollApiError && error.status === 401) {
-            expireSession();
-            return;
-          }
-          setGenerateError(payrollErrorMessage(error));
-        },
-      );
-    }, 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [activeRun, api, expireSession, session]);
+    handledRunIdRef.current = nextRun.id;
+    setDraftFilterYear(String(nextRun.periodYear));
+    setDraftFilterMonth(String(nextRun.periodMonth));
+    setAppliedFilters({
+      periodYear: nextRun.periodYear,
+      periodMonth: nextRun.periodMonth,
+      page: 1,
+      pageSize: 25,
+    });
+    void queryClient.invalidateQueries({ queryKey: payrollKeys.lists() });
+    void queryClient.invalidateQueries({ queryKey: payrollKeys.unpaidLeaves() });
+    void queryClient.invalidateQueries({ queryKey: analyticsKeys.all });
+  }
+
+  const runOptions = payrollRunQueryOptions(api, activeRunId, Boolean(session));
+  const runQuery = useQuery({
+    ...runOptions,
+    queryFn: async () => {
+      const nextRun = await api.getRun(activeRunId ?? "");
+      applyCompletedRun(nextRun);
+      return nextRun;
+    },
+  });
+
+  const generateMutation = useGeneratePayrollMutation(api);
+  const recalculateMutation = useRecalculatePayrollMutation(api);
+  const finalizeMutation = useFinalizePayrollMutation(api);
+  const finalizePeriodMutation = useFinalizePayrollPeriodMutation(api);
+  const recordLeaveMutation = useRecordUnpaidLeaveMutation(api);
+  const deleteLeaveMutation = useDeleteUnpaidLeaveMutation(api);
+
+  const payrollData = payrollQuery.data ?? null;
+  const loading = payrollQuery.isPending;
+  const loadError = payrollQuery.isError ? payrollErrorMessage(payrollQuery.error) : "";
+  const unpaidLeaves = unpaidLeavesQuery.data ?? null;
+  const leaveEmployees = leaveEmployeesQuery.data?.items ?? [];
+  const selectedLeaveEmployeeId =
+    leaveEmployeeId && leaveEmployees.some((item) => item.id === leaveEmployeeId)
+      ? leaveEmployeeId
+      : (leaveEmployees[0]?.id ?? "");
+
+  const activeRun = activeRunId ? (runQuery.data ?? null) : null;
+  const generating =
+    generateMutation.isPending ||
+    activeRun?.status === "QUEUED" ||
+    activeRun?.status === "RUNNING";
+  const busyRecordId = recalculateMutation.isPending
+    ? recalculateMutation.variables
+    : finalizeMutation.isPending
+      ? finalizeMutation.variables
+      : null;
+  const bulkFinalizing = finalizePeriodMutation.isPending;
+  const leaveSaving = recordLeaveMutation.isPending || deleteLeaveMutation.isPending;
+
+  const generateError =
+    generateValidationError ||
+    (generateMutation.isError ? payrollErrorMessage(generateMutation.error) : "") ||
+    (runQuery.isError ? payrollErrorMessage(runQuery.error) : "") ||
+    (activeRun?.status === "FAILED"
+      ? (activeRun.errorMessage ?? "Payroll generation run failed.")
+      : "");
+
+  const liveGenerateStatus =
+    activeRun?.status === "QUEUED"
+      ? "Payroll generation queued. Waiting for workers..."
+      : activeRun?.status === "RUNNING"
+        ? `Processing payroll batches (${activeRun.completedBatches} of ${activeRun.totalBatches})...`
+        : activeRun?.status === "COMPLETED"
+          ? `Payroll run complete (Payday ${activeRun.paydayDate}): created ${activeRun.createdCount}, recalculated ${activeRun.recalculatedCount}, skipped ${activeRun.skippedCount}.`
+          : "";
 
   async function handleGenerate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session) {
       return;
     }
-    setGenerateError("");
-    setGenerateStatus("");
-    setActiveRun(null);
+    setGenerateValidationError("");
+    generateMutation.reset();
+    handledRunIdRef.current = null;
+    setActiveRunId(null);
     const parsed = generatePayrollFormSchema.safeParse({
       periodYear: Number(periodYear),
       periodMonth: Number(periodMonth),
       paydayDay: Number(paydayDay),
     });
     if (!parsed.success) {
-      setGenerateError(parsed.error.issues[0]?.message ?? "Check the payroll period inputs.");
+      setGenerateValidationError(parsed.error.issues[0]?.message ?? "Check the payroll period inputs.");
       return;
     }
 
-    setGenerating(true);
     try {
-      const queuedRun = await api.generate(parsed.data);
-      setActiveRun(queuedRun);
-      setGenerateStatus("Payroll generation queued. Waiting for workers...");
-    } catch (error) {
-      setGenerating(false);
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      setGenerateError(payrollErrorMessage(error));
+      const queuedRun = await generateMutation.mutateAsync(parsed.data);
+      queryClient.setQueryData(payrollKeys.run(queuedRun.id), queuedRun);
+      setActiveRunId(queuedRun.id);
+      applyCompletedRun(queuedRun);
+    } catch {
+      return;
     }
   }
 
@@ -293,7 +241,6 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     event.preventDefault();
     const yearNum = draftFilterYear.trim() ? Number(draftFilterYear.trim()) : undefined;
     const monthNum = draftFilterMonth ? Number(draftFilterMonth) : undefined;
-    setLoading(true);
     setAppliedFilters({
       periodYear: yearNum && Number.isInteger(yearNum) ? yearNum : undefined,
       periodMonth: monthNum && Number.isInteger(monthNum) ? monthNum : undefined,
@@ -310,19 +257,11 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     }
     setActionError("");
     setActionStatus("");
-    setBusyRecordId(id);
     try {
-      const updated = await api.recalculate(id);
+      const updated = await recalculateMutation.mutateAsync(id);
       setActionStatus(`Recalculated draft for ${updated.employeeNameSnapshot}.`);
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setActionError(payrollErrorMessage(error));
-    } finally {
-      setBusyRecordId(null);
     }
   }
 
@@ -332,19 +271,11 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     }
     setActionError("");
     setActionStatus("");
-    setBusyRecordId(id);
     try {
-      const finalized = await api.finalize(id);
+      const finalized = await finalizeMutation.mutateAsync(id);
       setActionStatus(`Finalized payroll for ${finalized.employeeNameSnapshot}.`);
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setActionError(payrollErrorMessage(error));
-    } finally {
-      setBusyRecordId(null);
     }
   }
 
@@ -354,24 +285,16 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     }
     setActionError("");
     setActionStatus("");
-    setBulkFinalizing(true);
     try {
-      const result = await api.finalizePeriod({
+      const result = await finalizePeriodMutation.mutateAsync({
         periodYear: appliedFilters.periodYear,
         periodMonth: appliedFilters.periodMonth,
       });
       setActionStatus(
         `Finalized ${result.finalizedCount} draft(s) for ${appliedFilters.periodYear}-${String(appliedFilters.periodMonth).padStart(2, "0")}.`,
       );
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setActionError(payrollErrorMessage(error));
-    } finally {
-      setBulkFinalizing(false);
     }
   }
 
@@ -380,7 +303,6 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     setDraftFilterMonth("");
     setDraftFilterStatus("");
     setDraftSearch("");
-    setLoading(true);
     setAppliedFilters({ page: 1, pageSize: 25 });
   }
 
@@ -391,7 +313,7 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     }
     setLeaveError("");
     setLeaveStatus("");
-    if (!leaveEmployeeId) {
+    if (!selectedLeaveEmployeeId) {
       setLeaveError("Select an employee.");
       return;
     }
@@ -405,10 +327,9 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
       setLeaveError(parsed.error.issues[0]?.message ?? "Check the unpaid leave inputs.");
       return;
     }
-    setLeaveSaving(true);
     try {
-      const saved = await api.recordUnpaidLeaveDates({
-        employeeId: leaveEmployeeId,
+      const saved = await recordLeaveMutation.mutateAsync({
+        employeeId: selectedLeaveEmployeeId,
         startDate: parsed.data.startDate,
         endDate: parsed.data.endDate || undefined,
         leavePortion: parsed.data.leavePortion,
@@ -422,15 +343,8 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
       );
       setLeaveEndDate("");
       setLeaveReason("");
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setLeaveError(payrollErrorMessage(error));
-    } finally {
-      setLeaveSaving(false);
     }
   }
 
@@ -440,19 +354,11 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     }
     setLeaveError("");
     setLeaveStatus("");
-    setLeaveSaving(true);
     try {
-      await api.deleteUnpaidLeaveEntry(employeeId, leaveDate);
+      await deleteLeaveMutation.mutateAsync({ employeeId, leaveDate });
       setLeaveStatus(`Removed unpaid leave on ${leaveDate}.`);
-      setReloadCount((c) => c + 1);
     } catch (error) {
-      if (error instanceof PayrollApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
       setLeaveError(payrollErrorMessage(error));
-    } finally {
-      setLeaveSaving(false);
     }
   }
 
@@ -516,9 +422,9 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
             {generateError}
           </div>
         ) : null}
-        {generateStatus ? (
+        {liveGenerateStatus ? (
           <div role="status" className="form-success" style={{ marginTop: "12px", marginBottom: 0 }}>
-            {generateStatus}
+            {liveGenerateStatus}
           </div>
         ) : null}
         {activeRun && activeRun.skipped.length > 0 ? (
@@ -755,9 +661,8 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
                 <button
                   type="button"
                   className="secondary-button"
-                  disabled={payrollData.page <= 1}
+                  disabled={payrollData.page <= 1 || payrollQuery.isFetching}
                   onClick={() => {
-                    setLoading(true);
                     setAppliedFilters((current) => ({ ...current, page: Math.max(1, (current.page ?? 1) - 1) }));
                   }}
                 >
@@ -769,9 +674,8 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
                 <button
                   type="button"
                   className="secondary-button"
-                  disabled={payrollData.page >= totalPages}
+                  disabled={payrollData.page >= totalPages || payrollQuery.isFetching}
                   onClick={() => {
-                    setLoading(true);
                     setAppliedFilters((current) => ({ ...current, page: (current.page ?? 1) + 1 }));
                   }}
                 >
@@ -809,7 +713,7 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
                 <label htmlFor={leaveEmpId}>Employee</label>
                 <Select
                   id={leaveEmpId}
-                  value={leaveEmployeeId}
+                  value={selectedLeaveEmployeeId}
                   onChange={(nextValue) => setLeaveEmployeeId(nextValue)}
                   options={
                     leaveEmployees.length > 0
