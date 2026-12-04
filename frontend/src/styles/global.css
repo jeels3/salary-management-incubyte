@@ -28,12 +28,28 @@
 
 * {
   box-sizing: border-box;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: #9bb0b8 #ebf0f2;
 }
 
 *::-webkit-scrollbar {
-  display: none;
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #ebf0f2;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #9bb0b8;
+  border-radius: 999px;
+  border: 2px solid #ebf0f2;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #6c848e;
 }
 
 body {
@@ -1215,14 +1231,20 @@ a:hover {
   overflow-x: auto;
 }
 
-.table-scroll-records {
+.table-scroll-records,
+.table-scroll-bounded {
   max-height: clamp(320px, calc(100svh - 365px), 660px);
   overflow: auto;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
 }
 
-.table-scroll-records .data-table thead th {
+.table-scroll-bounded {
+  max-height: clamp(220px, 40svh, 380px);
+}
+
+.table-scroll-records .data-table thead th,
+.table-scroll-bounded .data-table thead th {
   position: sticky;
   top: 0;
   z-index: 4;

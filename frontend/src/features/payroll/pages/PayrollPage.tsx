@@ -526,7 +526,7 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
             <p className="directory-summary" style={{ marginBottom: "8px" }}>
               Skipped employees ({activeRun.skipped.length})
             </p>
-            <div className="table-scroll">
+            <div className="table-scroll table-scroll-bounded">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -897,7 +897,7 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
             No unpaid leave dates recorded for the current filters.
           </p>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll-bounded">
             <table className="data-table">
               <thead>
                 <tr>
