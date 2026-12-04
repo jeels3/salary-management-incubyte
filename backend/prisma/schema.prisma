@@ -45,6 +45,13 @@ enum PayrollStatus {
   FINALIZED
 }
 
+enum PayrollRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
 model HrUser {
   id           String    @id @default(uuid()) @db.Uuid
   email        String    @unique
@@ -357,4 +364,31 @@ model UnpaidLeaveEntry {
   @@index([employeeId, periodYear, periodMonth])
   @@index([periodYear, periodMonth])
   @@map("unpaid_leave_entries")
+}
+
+model PayrollRun {
+  id                   String           @id @default(uuid()) @db.Uuid
+  periodYear           Int              @map("period_year") @db.SmallInt
+  periodMonth          Int              @map("period_month") @db.SmallInt
+  paydayDay            Int              @map("payday_day") @db.SmallInt
+  paydayDate           DateTime         @map("payday_date") @db.Date
+  status               PayrollRunStatus @default(QUEUED)
+  requestedEmployeeIds Json?            @map("requested_employee_ids") @db.JsonB
+  totalEmployees       Int              @default(0) @map("total_employees")
+  totalBatches         Int              @default(0) @map("total_batches")
+  completedBatches     Int              @default(0) @map("completed_batches")
+  completedBatchIndexes Json            @default("[]") @map("completed_batch_indexes") @db.JsonB
+  createdCount         Int              @default(0) @map("created_count")
+  recalculatedCount    Int              @default(0) @map("recalculated_count")
+  skippedCount         Int              @default(0) @map("skipped_count")
+  skipped              Json             @default("[]") @db.JsonB
+  errorMessage         String?          @map("error_message")
+  startedAt            DateTime?        @map("started_at") @db.Timestamptz(3)
+  completedAt          DateTime?        @map("completed_at") @db.Timestamptz(3)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([periodYear, periodMonth, createdAt(sort: Desc)])
+  @@index([status])
+  @@map("payroll_runs")
 }

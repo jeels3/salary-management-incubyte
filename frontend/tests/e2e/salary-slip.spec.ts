@@ -113,7 +113,16 @@ test("generate monthly salary slip in UI only when paid (finalized) and download
     },
   });
   expect(genRes.ok()).toBe(true);
-  const payrollRecordId = ((await genRes.json()) as { data: { records: Array<{ id: string }> } }).data.records[0]!.id;
+  const runId = ((await genRes.json()) as { data: { id: string } }).data.id;
+  await expect.poll(async () => {
+    const runRes = await page.request.get(`/api/payroll/runs/${runId}`, { headers });
+    return ((await runRes.json()) as { data: { status: string } }).data.status;
+  }).toBe("COMPLETED");
+  const listRes = await page.request.get(`/api/payroll?periodYear=2026&periodMonth=4&employeeId=${employee.id}`, {
+    headers,
+  });
+  expect(listRes.ok()).toBe(true);
+  const payrollRecordId = ((await listRes.json()) as { data: { items: Array<{ id: string }> } }).data.items[0]!.id;
 
   await slipPanel.getByRole("button", { name: "Generate salary slip" }).click();
   await expect(slipPanel.getByRole("alert")).toContainText("draft");

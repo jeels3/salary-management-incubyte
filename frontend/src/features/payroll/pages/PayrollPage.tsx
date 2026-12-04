@@ -17,6 +17,7 @@ import {
   recordUnpaidLeaveDatesFormSchema,
   type ListPayrollResult,
   type ListUnpaidLeaveEntriesResult,
+  type PayrollRun,
   type PayrollStatus,
 } from "../schemas/payroll.schemas";
 
@@ -54,6 +55,7 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState("");
   const [generateStatus, setGenerateStatus] = useState("");
+  const [activeRun, setActiveRun] = useState<PayrollRun | null>(null);
 
   const [draftFilterYear, setDraftFilterYear] = useState("");
   const [draftFilterMonth, setDraftFilterMonth] = useState("");
@@ -198,6 +200,62 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     };
   }, [employeeApi, leaveEmployeeSearch, session]);
 
+  useEffect(() => {
+    if (!session || !activeRun || (activeRun.status !== "QUEUED" && activeRun.status !== "RUNNING")) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api.getRun(activeRun.id).then(
+        (nextRun) => {
+          if (cancelled) {
+            return;
+          }
+          setActiveRun(nextRun);
+          if (nextRun.status === "RUNNING") {
+            setGenerateStatus(
+              `Processing payroll batches (${nextRun.completedBatches} of ${nextRun.totalBatches})...`,
+            );
+          } else if (nextRun.status === "COMPLETED") {
+            setGenerating(false);
+            setGenerateStatus(
+              `Payroll run complete (Payday ${nextRun.paydayDate}): created ${nextRun.createdCount}, recalculated ${nextRun.recalculatedCount}, skipped ${nextRun.skippedCount}.`,
+            );
+            setDraftFilterYear(String(nextRun.periodYear));
+            setDraftFilterMonth(String(nextRun.periodMonth));
+            setLoading(true);
+            setAppliedFilters({
+              periodYear: nextRun.periodYear,
+              periodMonth: nextRun.periodMonth,
+              page: 1,
+              pageSize: 25,
+            });
+            setReloadCount((c) => c + 1);
+          } else if (nextRun.status === "FAILED") {
+            setGenerating(false);
+            setGenerateStatus("");
+            setGenerateError(nextRun.errorMessage ?? "Payroll generation run failed.");
+          }
+        },
+        (error) => {
+          if (cancelled) {
+            return;
+          }
+          setGenerating(false);
+          if (error instanceof PayrollApiError && error.status === 401) {
+            expireSession();
+            return;
+          }
+          setGenerateError(payrollErrorMessage(error));
+        },
+      );
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeRun, api, expireSession, session]);
+
   async function handleGenerate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session) {
@@ -205,6 +263,7 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
     }
     setGenerateError("");
     setGenerateStatus("");
+    setActiveRun(null);
     const parsed = generatePayrollFormSchema.safeParse({
       periodYear: Number(periodYear),
       periodMonth: Number(periodMonth),
@@ -217,27 +276,16 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
 
     setGenerating(true);
     try {
-      const result = await api.generate(parsed.data);
-      setGenerateStatus(
-        `Payroll run complete (Payday ${result.paydayDate}): created ${result.createdCount}, recalculated ${result.recalculatedCount}, skipped ${result.skippedCount}.`,
-      );
-      setDraftFilterYear(String(parsed.data.periodYear));
-      setDraftFilterMonth(String(parsed.data.periodMonth));
-      setLoading(true);
-      setAppliedFilters({
-        periodYear: parsed.data.periodYear,
-        periodMonth: parsed.data.periodMonth,
-        page: 1,
-        pageSize: 25,
-      });
+      const queuedRun = await api.generate(parsed.data);
+      setActiveRun(queuedRun);
+      setGenerateStatus("Payroll generation queued. Waiting for workers...");
     } catch (error) {
+      setGenerating(false);
       if (error instanceof PayrollApiError && error.status === 401) {
         expireSession();
         return;
       }
       setGenerateError(payrollErrorMessage(error));
-    } finally {
-      setGenerating(false);
     }
   }
 
@@ -471,6 +519,36 @@ export function PayrollPage({ api, employeeApi }: { api: PayrollApi; employeeApi
         {generateStatus ? (
           <div role="status" className="form-success" style={{ marginTop: "12px", marginBottom: 0 }}>
             {generateStatus}
+          </div>
+        ) : null}
+        {activeRun && activeRun.skipped.length > 0 ? (
+          <div style={{ marginTop: "12px" }}>
+            <p className="directory-summary" style={{ marginBottom: "8px" }}>
+              Skipped employees ({activeRun.skipped.length})
+            </p>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Reason</th>
+                    <th>Detail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeRun.skipped.map((entry) => (
+                    <tr key={`${entry.employeeId}-${entry.reason}`}>
+                      <td>
+                        <div className="table-link">{entry.employeeName}</div>
+                        <div className="cell-subtext">{entry.employeeCode}</div>
+                      </td>
+                      <td className="mono-cell">{entry.reason}</td>
+                      <td>{entry.detail}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : null}
       </section>

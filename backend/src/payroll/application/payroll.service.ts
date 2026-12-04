@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   calculateEligibleDays,
   computePaidDays,
@@ -17,9 +18,12 @@ import {
   buildSalarySlipFilename,
   type SalarySlipPdfRenderer,
 } from "../domain/salary-slip.js";
+import type { PayrollBatchJobPayload, PayrollQueue } from "../domain/payroll-queue.js";
 import type {
   PayrollEligibleEmployeeContext,
   PayrollRepository,
+  PayrollRunRepository,
+  SavePayrollRecordData,
 } from "../domain/payroll.repository.js";
 import type {
   BulkFinalizePayrollInput,
@@ -29,6 +33,8 @@ import type {
   GeneratePayrollResult,
   ListPayrollQuery,
   ListPayrollResult,
+  ListPayrollRunsQuery,
+  ListPayrollRunsResult,
   ListUnpaidLeaveEntriesQuery,
   ListUnpaidLeaveEntriesResult,
   ListUnpaidLeaveQuery,
@@ -36,6 +42,8 @@ import type {
   NextSalaryUnavailableReason,
   PayrollRecord,
   PayrollRecordSummary,
+  PayrollRun,
+  PayrollRunSkippedEntry,
   RecordUnpaidLeaveDatesInput,
   SalarySlip,
   SalarySlipPdfDocument,
@@ -46,14 +54,163 @@ import type {
 } from "../domain/payroll.types.js";
 
 const PAYROLL_CONTEXT_BATCH_SIZE = 200;
-const PAYROLL_PROCESSING_CONCURRENCY = 5;
 
 export class PayrollService {
   constructor(
     private readonly repository: PayrollRepository,
     private readonly now: () => Date = () => new Date(),
     private readonly pdfRenderer?: SalarySlipPdfRenderer,
+    private readonly runRepository?: PayrollRunRepository,
+    private readonly queue?: PayrollQueue,
   ) {}
+
+  async startGeneration(input: GeneratePayrollInput): Promise<PayrollRun> {
+    if (!this.runRepository || !this.queue) {
+      throw new PayrollError("PAYROLL_QUEUE_UNAVAILABLE", "Payroll queue infrastructure is not configured");
+    }
+    getPeriodBounds(input.periodYear, input.periodMonth);
+    const paydayDate = computePaydayDate(input.periodYear, input.periodMonth, input.paydayDay);
+    const requestedEmployeeIds = input.employeeIds ? Array.from(new Set(input.employeeIds)) : null;
+
+    let run: PayrollRun;
+    try {
+      run = await this.runRepository.createRun({
+        id: randomUUID(),
+        periodYear: input.periodYear,
+        periodMonth: input.periodMonth,
+        paydayDay: input.paydayDay,
+        paydayDate,
+        requestedEmployeeIds,
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+        throw new PayrollError(
+          "PAYROLL_RUN_IN_PROGRESS",
+          "A payroll generation run is already queued or running for this period",
+        );
+      }
+      throw error;
+    }
+
+    try {
+      await this.queue.enqueueRun({ runId: run.id });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to enqueue payroll run";
+      await this.runRepository.markRunFailed(run.id, message, this.now());
+      throw new PayrollError("PAYROLL_QUEUE_UNAVAILABLE", "Failed to enqueue payroll generation run");
+    }
+
+    return run;
+  }
+
+  async planRunBatches(runId: string): Promise<void> {
+    if (!this.runRepository || !this.queue) {
+      throw new PayrollError("PAYROLL_QUEUE_UNAVAILABLE", "Payroll queue infrastructure is not configured");
+    }
+    const run = await this.runRepository.findRunById(runId);
+    if (!run || run.status === "COMPLETED" || run.status === "FAILED") {
+      return;
+    }
+
+    try {
+      const { periodStart, periodEnd } = getPeriodBounds(run.periodYear, run.periodMonth);
+      const batches: PayrollBatchJobPayload[] = [];
+      let totalEmployees = 0;
+      let afterEmployeeId: string | undefined;
+
+      while (true) {
+        const employeeIds = await this.repository.findEligibleEmployeeIdsForPeriod(periodStart, periodEnd, {
+          limit: PAYROLL_CONTEXT_BATCH_SIZE,
+          ...(run.requestedEmployeeIds ? { employeeIds: run.requestedEmployeeIds } : {}),
+          ...(afterEmployeeId ? { afterEmployeeId } : {}),
+        });
+        if (employeeIds.length === 0) { break; }
+
+        batches.push({ runId: run.id, batchIndex: batches.length, employeeIds });
+        totalEmployees += employeeIds.length;
+        if (employeeIds.length < PAYROLL_CONTEXT_BATCH_SIZE) { break; }
+        afterEmployeeId = employeeIds[employeeIds.length - 1];
+      }
+
+      await this.runRepository.markRunRunning(run.id, totalEmployees, batches.length, this.now());
+      if (batches.length === 0) {
+        await this.runRepository.markRunCompleted(run.id, this.now());
+        return;
+      }
+      await this.queue.enqueueBatches(batches);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Payroll run planning failed";
+      await this.runRepository.markRunFailed(run.id, message, this.now());
+      throw error;
+    }
+  }
+
+  async processBatch(payload: PayrollBatchJobPayload): Promise<void> {
+    if (!this.runRepository) {
+      throw new PayrollError("PAYROLL_QUEUE_UNAVAILABLE", "Payroll queue infrastructure is not configured");
+    }
+    const run = await this.runRepository.findRunById(payload.runId);
+    if (!run || run.status === "FAILED" || payload.employeeIds.length === 0) {
+      return;
+    }
+
+    const { periodStart, periodEnd, calendarDaysInMonth } = getPeriodBounds(
+      run.periodYear,
+      run.periodMonth,
+    );
+    const contexts = await this.repository.findEligibleContextsForPeriod(periodStart, periodEnd, {
+      limit: payload.employeeIds.length,
+      employeeIds: payload.employeeIds,
+    });
+
+    const ratesByCurrency = new Map<string, { id: string; ratePerUsd: string }>();
+    const checkedCurrencies = new Set<string>();
+    const pageResult = await this.processContextsPage({
+      contexts,
+      periodYear: run.periodYear,
+      periodMonth: run.periodMonth,
+      periodStart,
+      periodEnd,
+      calendarDaysInMonth,
+      paydayDay: run.paydayDay,
+      paydayDate: run.paydayDate,
+      calculatedAt: this.now(),
+      ratesByCurrency,
+      checkedCurrencies,
+    });
+
+    await this.runRepository.recordBatchOutcome({
+      runId: run.id,
+      batchIndex: payload.batchIndex,
+      createdCount: pageResult.createdCount,
+      recalculatedCount: pageResult.recalculatedCount,
+      skipped: pageResult.skippedDetailed,
+      completedAt: this.now(),
+    });
+  }
+
+  async getRunById(runId: string): Promise<PayrollRun> {
+    if (!this.runRepository) {
+      throw new PayrollError("PAYROLL_QUEUE_UNAVAILABLE", "Payroll queue infrastructure is not configured");
+    }
+    const run = await this.runRepository.findRunById(runId);
+    if (!run) {
+      throw new PayrollError("PAYROLL_RUN_NOT_FOUND", "Payroll run was not found");
+    }
+    return run;
+  }
+
+  async listRuns(query: ListPayrollRunsQuery = {}): Promise<ListPayrollRunsResult> {
+    if (!this.runRepository) {
+      throw new PayrollError("PAYROLL_QUEUE_UNAVAILABLE", "Payroll queue infrastructure is not configured");
+    }
+    return this.runRepository.listRuns(query);
+  }
+
+  async markRunFailed(runId: string, errorMessage: string): Promise<void> {
+    if (!this.runRepository) { return; }
+    await this.runRepository.markRunFailed(runId, errorMessage, this.now());
+  }
 
   async generate(input: GeneratePayrollInput): Promise<GeneratePayrollResult> {
     const { periodStart, periodEnd, calendarDaysInMonth } = getPeriodBounds(
@@ -79,42 +236,30 @@ export class PayrollService {
       });
       if (contexts.length === 0) { break; }
 
-      const currencyCodes = Array.from(new Set(contexts
-        .map((context) => context.salaryStructure?.currencyCode)
-        .filter((code): code is string => typeof code === "string" && !checkedCurrencies.has(code))));
-      if (currencyCodes.length > 0) {
-        const rates = await this.repository.findApplicableRatesByCurrency(currencyCodes, periodEnd);
-        for (const code of currencyCodes) { checkedCurrencies.add(code); }
-        for (const [code, rate] of rates) { ratesByCurrency.set(code, rate); }
-      }
+      const pageResult = await this.processContextsPage({
+        contexts,
+        periodYear: input.periodYear,
+        periodMonth: input.periodMonth,
+        periodStart,
+        periodEnd,
+        calendarDaysInMonth,
+        paydayDay: input.paydayDay,
+        paydayDate,
+        calculatedAt,
+        ratesByCurrency,
+        checkedCurrencies,
+      });
+      createdCount += pageResult.createdCount;
+      recalculatedCount += pageResult.recalculatedCount;
+      records.push(...pageResult.records);
+      skipped.push(
+        ...pageResult.skippedDetailed.map(({ employeeId, employeeCode, reason }) => ({
+          employeeId,
+          employeeCode,
+          reason,
+        })),
+      );
 
-      for (let offset = 0; offset < contexts.length; offset += PAYROLL_PROCESSING_CONCURRENCY) {
-        const outcomes = await Promise.allSettled(contexts
-          .slice(offset, offset + PAYROLL_PROCESSING_CONCURRENCY)
-          .map((context) => this.processContext({
-            context,
-            periodYear: input.periodYear,
-            periodMonth: input.periodMonth,
-            periodStart,
-            periodEnd,
-            calendarDaysInMonth,
-            paydayDay: input.paydayDay,
-            paydayDate,
-            calculatedAt,
-            ratesByCurrency,
-          })));
-        for (const result of outcomes) {
-          if (result.status === "rejected") { throw result.reason; }
-          const outcome = result.value;
-          if (outcome.type === "skipped") {
-            skipped.push(outcome.skipped);
-          } else {
-            if (outcome.action === "created") { createdCount += 1; }
-            else { recalculatedCount += 1; }
-            records.push(outcome.record);
-          }
-        }
-      }
       if (contexts.length < PAYROLL_CONTEXT_BATCH_SIZE) { break; }
       afterEmployeeId = contexts[contexts.length - 1]!.employee.id;
     }
@@ -133,6 +278,75 @@ export class PayrollService {
       records,
       skipped,
     };
+  }
+
+  private async processContextsPage(params: {
+    contexts: PayrollEligibleEmployeeContext[];
+    periodYear: number;
+    periodMonth: number;
+    periodStart: string;
+    periodEnd: string;
+    calendarDaysInMonth: number;
+    paydayDay: number;
+    paydayDate: string;
+    calculatedAt: Date;
+    ratesByCurrency: Map<string, { id: string; ratePerUsd: string }>;
+    checkedCurrencies: Set<string>;
+  }): Promise<{
+    createdCount: number;
+    recalculatedCount: number;
+    records: PayrollRecordSummary[];
+    skippedDetailed: PayrollRunSkippedEntry[];
+  }> {
+    const currencyCodes = Array.from(new Set(params.contexts
+      .map((context) => context.salaryStructure?.currencyCode)
+      .filter((code): code is string => typeof code === "string" && !params.checkedCurrencies.has(code))));
+    if (currencyCodes.length > 0) {
+      const rates = await this.repository.findApplicableRatesByCurrency(currencyCodes, params.periodEnd);
+      for (const code of currencyCodes) { params.checkedCurrencies.add(code); }
+      for (const [code, rate] of rates) { params.ratesByCurrency.set(code, rate); }
+    }
+
+    const drafts: SavePayrollRecordData[] = [];
+    const skippedDetailed: PayrollRunSkippedEntry[] = [];
+    for (const context of params.contexts) {
+      const outcome = this.prepareDraft({
+        context,
+        periodYear: params.periodYear,
+        periodMonth: params.periodMonth,
+        periodStart: params.periodStart,
+        periodEnd: params.periodEnd,
+        calendarDaysInMonth: params.calendarDaysInMonth,
+        paydayDay: params.paydayDay,
+        paydayDate: params.paydayDate,
+        calculatedAt: params.calculatedAt,
+        ratesByCurrency: params.ratesByCurrency,
+      });
+      if (outcome.type === "skipped") { skippedDetailed.push(outcome.skipped); }
+      else { drafts.push(outcome.data); }
+    }
+
+    let createdCount = 0;
+    let recalculatedCount = 0;
+    const records: PayrollRecordSummary[] = [];
+    const savedDrafts = drafts.length > 0 ? await this.repository.upsertDraftRecords(drafts) : [];
+    for (const outcome of savedDrafts) {
+      if (outcome.action === "already_finalized") {
+        skippedDetailed.push({
+          employeeId: outcome.employeeId,
+          employeeCode: outcome.employeeCode,
+          employeeName: outcome.employeeName,
+          reason: "ALREADY_FINALIZED",
+          detail: `Payroll record for ${params.periodYear}-${String(params.periodMonth).padStart(2, "0")} is already finalized and immutable.`,
+        });
+      } else {
+        if (outcome.action === "created") { createdCount += 1; }
+        else { recalculatedCount += 1; }
+        records.push(outcome.record);
+      }
+    }
+
+    return { createdCount, recalculatedCount, records, skippedDetailed };
   }
 
   async recalculateById(id: string): Promise<PayrollRecord> {
@@ -824,7 +1038,7 @@ export class PayrollService {
     return candidates;
   }
 
-  private async processContext(params: {
+  private prepareDraft(params: {
     context: PayrollEligibleEmployeeContext;
     periodYear: number;
     periodMonth: number;
@@ -835,10 +1049,7 @@ export class PayrollService {
     paydayDate: string;
     calculatedAt: Date;
     ratesByCurrency: Map<string, { id: string; ratePerUsd: string }>;
-  }): Promise<
-    | { type: "skipped"; skipped: SkippedPayrollEmployee }
-    | { type: "saved"; action: "created" | "recalculated"; record: PayrollRecordSummary }
-  > {
+  }): { type: "skipped"; skipped: PayrollRunSkippedEntry } | { type: "draft"; data: SavePayrollRecordData } {
     const { context, periodYear, periodMonth, periodStart, periodEnd, calendarDaysInMonth } = params;
     if (!context.employmentPeriod) {
       return {
@@ -846,7 +1057,9 @@ export class PayrollService {
         skipped: {
           employeeId: context.employee.id,
           employeeCode: context.employee.employeeCode,
+          employeeName: context.employee.fullName,
           reason: "NO_ELIGIBLE_DAYS",
+          detail: `Employee has no employment period overlapping ${periodStart} to ${periodEnd}.`,
         },
       };
     }
@@ -863,7 +1076,9 @@ export class PayrollService {
         skipped: {
           employeeId: context.employee.id,
           employeeCode: context.employee.employeeCode,
+          employeeName: context.employee.fullName,
           reason: "NO_ELIGIBLE_DAYS",
+          detail: `Employee has 0 eligible days in ${periodStart} to ${periodEnd}.`,
         },
       };
     }
@@ -874,7 +1089,9 @@ export class PayrollService {
         skipped: {
           employeeId: context.employee.id,
           employeeCode: context.employee.employeeCode,
+          employeeName: context.employee.fullName,
           reason: "NO_ACTIVE_SALARY_STRUCTURE",
+          detail: `No active salary structure found for period ${periodStart} to ${periodEnd}.`,
         },
       };
     }
@@ -907,14 +1124,16 @@ export class PayrollService {
           skipped: {
             employeeId: context.employee.id,
             employeeCode: context.employee.employeeCode,
+            employeeName: context.employee.fullName,
             reason: error.code,
+            detail: error.message,
           },
         };
       }
       throw error;
     }
 
-    const saved = await this.repository.upsertDraftRecord({
+    return { type: "draft", data: {
       employeeId: context.employee.id,
       employmentPeriodId: context.employmentPeriod.id,
       salaryStructureId: context.salaryStructure.id,
@@ -947,19 +1166,6 @@ export class PayrollService {
       ctcUsd: calculated.ctcUsd,
       calculatedAt: params.calculatedAt,
       components: calculated.components,
-    });
-
-    if (saved.action === "already_finalized") {
-      return {
-        type: "skipped",
-        skipped: {
-          employeeId: context.employee.id,
-          employeeCode: context.employee.employeeCode,
-          reason: "ALREADY_FINALIZED",
-        },
-      };
-    }
-
-    return { type: "saved", action: saved.action, record: saved.record };
+    } };
   }
 }

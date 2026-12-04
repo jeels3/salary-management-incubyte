@@ -4,6 +4,18 @@ export const payrollIdParamSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const payrollRunIdParamSchema = z.object({
+  runId: z.string().uuid(),
+});
+
+export const listPayrollRunsQuerySchema = z.object({
+  periodYear: z.coerce.number().int().min(2000).max(2100).optional(),
+  periodMonth: z.coerce.number().int().min(1).max(12).optional(),
+  status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED"]).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+
 export const employeeNextSalaryParamSchema = z.object({
   employeeId: z.string().uuid(),
 });

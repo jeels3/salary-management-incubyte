@@ -9,6 +9,7 @@ import {
   listUnpaidLeaveEntriesResponseSchema,
   listUnpaidLeaveResponseSchema,
   payrollRecordResponseSchema,
+  payrollRunResponseSchema,
   salarySlipResponseSchema,
   unpaidLeaveEntriesResponseSchema,
   type PayrollStatus,
@@ -29,6 +30,9 @@ const errorMessages: Record<string, string> = {
   INVALID_PAYROLL_PERIOD: "Enter a valid payroll year and month.",
   INVALID_PAYDAY: "Payday must be between 1 and 28.",
   PAYROLL_NOT_FOUND: "This payroll record could not be found.",
+  PAYROLL_RUN_NOT_FOUND: "This payroll generation run could not be found.",
+  PAYROLL_RUN_IN_PROGRESS: "A payroll generation run is already queued or running for this period.",
+  PAYROLL_QUEUE_UNAVAILABLE: "Payroll queue is temporarily unavailable. Please try again.",
   PAYROLL_NOT_FINALIZED: "Payroll for this month is still a draft. Finalize it before generating a salary slip.",
   SALARY_SLIP_NOT_FOUND: "This employee was not paid for the selected month.",
   UNPAID_LEAVE_NOT_FOUND: "This unpaid leave record could not be found.",
@@ -216,6 +220,14 @@ export function createPayrollApi(fetchRequest: typeof fetch = fetch) {
         method: "POST",
         body: JSON.stringify(input),
       });
+      return body.data;
+    },
+
+    async getRun(runId: string) {
+      const body = await request(
+        `/api/payroll/runs/${encodeURIComponent(runId)}`,
+        payrollRunResponseSchema,
+      );
       return body.data;
     },
 

@@ -7,6 +7,60 @@ import type {
 
 export type PayrollStatus = "DRAFT" | "FINALIZED";
 
+export type PayrollRunStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+
+export type PayrollSkipReason =
+  | "ALREADY_FINALIZED"
+  | "NO_ELIGIBLE_DAYS"
+  | "NO_ACTIVE_SALARY_STRUCTURE"
+  | "DEDUCTIONS_EXCEED_GROSS"
+  | "INVALID_UNPAID_LEAVE_DAYS";
+
+export interface PayrollRunSkippedEntry {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  reason: PayrollSkipReason;
+  detail: string;
+}
+
+export interface PayrollRun {
+  id: string;
+  periodYear: number;
+  periodMonth: number;
+  paydayDay: number;
+  paydayDate: string;
+  status: PayrollRunStatus;
+  requestedEmployeeIds: string[] | null;
+  totalEmployees: number;
+  totalBatches: number;
+  completedBatches: number;
+  createdCount: number;
+  recalculatedCount: number;
+  skippedCount: number;
+  skipped: PayrollRunSkippedEntry[];
+  errorMessage: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListPayrollRunsQuery {
+  periodYear?: number;
+  periodMonth?: number;
+  status?: PayrollRunStatus;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ListPayrollRunsResult {
+  items: PayrollRun[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface PayrollComponentInput {
   code: string;
   name: string;
@@ -297,6 +351,9 @@ export type PayrollErrorCode =
   | "INVALID_PAYROLL_PERIOD"
   | "INVALID_PAYDAY"
   | "PAYROLL_NOT_FOUND"
+  | "PAYROLL_RUN_NOT_FOUND"
+  | "PAYROLL_RUN_IN_PROGRESS"
+  | "PAYROLL_QUEUE_UNAVAILABLE"
   | "PAYROLL_NOT_FINALIZED"
   | "SALARY_SLIP_NOT_FOUND"
   | "UNPAID_LEAVE_NOT_FOUND"

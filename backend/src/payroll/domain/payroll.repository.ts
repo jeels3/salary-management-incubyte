@@ -4,6 +4,8 @@ import type {
   CalculatedPayrollComponent,
   ListPayrollQuery,
   ListPayrollResult,
+  ListPayrollRunsQuery,
+  ListPayrollRunsResult,
   ListUnpaidLeaveEntriesQuery,
   ListUnpaidLeaveEntriesResult,
   ListUnpaidLeaveQuery,
@@ -11,6 +13,8 @@ import type {
   PayrollComponentInput,
   PayrollRecord,
   PayrollRecordSummary,
+  PayrollRun,
+  PayrollRunSkippedEntry,
   UnpaidLeaveEntry,
   UnpaidLeaveRecord,
 } from "./payroll.types.js";
@@ -89,6 +93,10 @@ export type UpsertDraftResult =
   | { action: "created" | "recalculated"; record: PayrollRecordSummary }
   | { action: "already_finalized"; record: PayrollRecordSummary };
 
+export type BulkDraftResult =
+  | { action: "created" | "recalculated"; record: PayrollRecordSummary }
+  | { action: "already_finalized"; employeeId: string; employeeCode: string; employeeName: string };
+
 export type FinalizePayrollResult =
   | { status: "finalized"; record: PayrollRecord }
   | { status: "already_finalized"; record: PayrollRecord }
@@ -106,6 +114,11 @@ export interface PayrollRepository {
     periodEnd: string,
     batch: PayrollContextBatch,
   ): Promise<PayrollEligibleEmployeeContext[]>;
+  findEligibleEmployeeIdsForPeriod(
+    periodStart: string,
+    periodEnd: string,
+    batch: PayrollContextBatch,
+  ): Promise<string[]>;
   findContextByEmployeeAndPeriod(
     employeeId: string,
     periodStart: string,
@@ -115,6 +128,7 @@ export interface PayrollRepository {
     currencyCodes: string[],
     periodEnd: string,
   ): Promise<Map<string, { id: string; ratePerUsd: string }>>;
+  upsertDraftRecords(records: readonly SavePayrollRecordData[]): Promise<BulkDraftResult[]>;
   upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
   list(query: ListPayrollQuery): Promise<ListPayrollResult>;
   findById(id: string): Promise<PayrollRecord | null>;
@@ -159,4 +173,37 @@ export interface PayrollRepository {
     periodMonth: number,
   ): Promise<boolean>;
   listUnpaidLeaveEntries(query: ListUnpaidLeaveEntriesQuery): Promise<ListUnpaidLeaveEntriesResult>;
+}
+
+export interface CreatePayrollRunData {
+  id: string;
+  periodYear: number;
+  periodMonth: number;
+  paydayDay: number;
+  paydayDate: string;
+  requestedEmployeeIds: string[] | null;
+}
+
+export interface RecordPayrollBatchOutcomeData {
+  runId: string;
+  batchIndex: number;
+  createdCount: number;
+  recalculatedCount: number;
+  skipped: PayrollRunSkippedEntry[];
+  completedAt: Date;
+}
+
+export interface PayrollRunRepository {
+  createRun(data: CreatePayrollRunData): Promise<PayrollRun>;
+  findRunById(id: string): Promise<PayrollRun | null>;
+  listRuns(query: ListPayrollRunsQuery): Promise<ListPayrollRunsResult>;
+  markRunRunning(
+    runId: string,
+    totalEmployees: number,
+    totalBatches: number,
+    startedAt: Date,
+  ): Promise<PayrollRun | null>;
+  markRunCompleted(runId: string, completedAt: Date): Promise<PayrollRun | null>;
+  markRunFailed(runId: string, errorMessage: string, completedAt: Date): Promise<PayrollRun | null>;
+  recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<PayrollRun | null>;
 }

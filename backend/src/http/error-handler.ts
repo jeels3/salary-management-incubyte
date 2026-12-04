@@ -106,14 +106,18 @@ function mapFxErrorStatus(error: FxError): number {
 function mapPayrollErrorStatus(error: PayrollError): number {
   switch (error.code) {
     case "PAYROLL_NOT_FOUND":
+    case "PAYROLL_RUN_NOT_FOUND":
     case "SALARY_SLIP_NOT_FOUND":
     case "UNPAID_LEAVE_NOT_FOUND":
     case "EMPLOYEE_NOT_FOUND":
       return 404;
     case "PAYROLL_ALREADY_FINALIZED":
+    case "PAYROLL_RUN_IN_PROGRESS":
     case "PAYROLL_NOT_FINALIZED":
     case "NO_ACTIVE_SALARY_STRUCTURE":
       return 409;
+    case "PAYROLL_QUEUE_UNAVAILABLE":
+      return 503;
     case "INVALID_PAYROLL_PERIOD":
     case "INVALID_PAYDAY":
     case "EMPLOYEE_NOT_ELIGIBLE":
@@ -179,5 +183,10 @@ export function handleApplicationError(error: FastifyError, _request: FastifyReq
     const status = error instanceof ZodError ? 400 : error.statusCode ?? 400;
     return reply.status(status).send({ error: { code: "INVALID_REQUEST", message: "Invalid request" } });
   }
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  console.error(
+    "Unhandled application error:",
+    detail.replace(/(?:postgres(?:ql)?|rediss?):\/\/[^\s]+/gi, "[REDACTED_CONNECTION_URL]"),
+  );
   return reply.status(500).send({ error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" } });
 }

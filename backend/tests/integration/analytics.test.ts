@@ -10,15 +10,19 @@ import { createEmployeeService } from "../../src/employees/employees.js";
 import { createFxService } from "../../src/fx/fx.js";
 import type { Prisma } from "../../src/generated/prisma/client.js";
 import { createPayrollService } from "../../src/payroll/payroll.js";
+import { InMemoryPayrollQueue } from "../support/payroll.js";
 
 it("aggregates finalized payroll snapshots normalized to USD, excludes drafts, and preserves historical departments (FR-08, AC-08.1..08.9)", async () => {
   await withDatabaseTransaction(async (transaction) => {
     await seedCurrencies(transaction);
+    const queue = new InMemoryPayrollQueue(true);
+    const payroll = createPayrollService(transaction, { queue });
+    queue.bindService(payroll);
     const app = buildApp({
       authentication: createAuthenticationServices(transaction),
       employees: createEmployeeService(transaction),
       fx: createFxService(transaction),
-      payroll: createPayrollService(transaction),
+      payroll,
       analytics: createAnalyticsService(transaction),
     });
     await app.ready();
@@ -142,7 +146,7 @@ it("aggregates finalized payroll snapshots normalized to USD, excludes drafts, a
           paydayDay: 5,
           employeeIds: [empIndia.body.data.id, empUs.body.data.id],
         })
-        .expect(200);
+        .expect(202);
 
       await request(app.server)
         .post("/payroll/finalize")
@@ -169,7 +173,7 @@ it("aggregates finalized payroll snapshots normalized to USD, excludes drafts, a
           paydayDay: 5,
           employeeIds: [empIndia.body.data.id, empUs.body.data.id],
         })
-        .expect(200);
+        .expect(202);
 
       const janGross = await request(app.server)
         .get(`/analytics/salary?country=${encodeURIComponent(customCountry)}`)

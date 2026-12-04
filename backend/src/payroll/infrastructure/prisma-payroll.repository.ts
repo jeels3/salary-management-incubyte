@@ -4,7 +4,9 @@ import {
   formatHalfDayUnits,
   parseUnpaidLeaveHalfDayUnits,
 } from "../domain/payroll-calendar.js";
+import { buildPayrollUpsert } from "./payroll-upsert.js";
 import type {
+  BulkDraftResult,
   EmployeePayrollScheduleContext,
   FinalizePayrollResult,
   PayrollContextBatch,
@@ -30,6 +32,7 @@ import type {
 
 type PayrollDatabaseClient = Pick<
   PrismaClient,
+  | "$queryRaw"
   | "employee"
   | "employmentPeriod"
   | "salaryStructure"
@@ -229,6 +232,37 @@ export class PrismaPayrollRepository implements PayrollRepository {
     });
   }
 
+  async findEligibleEmployeeIdsForPeriod(
+    periodStart: string,
+    periodEnd: string,
+    batch: PayrollContextBatch,
+  ): Promise<string[]> {
+    const startUtc = toUtcDate(periodStart);
+    const endUtc = toUtcDate(periodEnd);
+
+    const employees = await this.database.employee.findMany({
+      where: {
+        id: {
+          ...(batch.employeeIds ? { in: batch.employeeIds } : {}),
+          ...(batch.afterEmployeeId ? { gt: batch.afterEmployeeId } : {}),
+        },
+        ...(!batch.employeeIds ? {
+          employmentPeriods: {
+            some: {
+              startDate: { lte: endUtc },
+              OR: [{ endDate: null }, { endDate: { gte: startUtc } }],
+            },
+          },
+        } : {}),
+      },
+      orderBy: [{ id: "asc" }],
+      take: batch.limit,
+      select: { id: true },
+    });
+
+    return employees.map((employee) => employee.id);
+  }
+
   async findContextByEmployeeAndPeriod(
     employeeId: string,
     periodStart: string,
@@ -270,133 +304,64 @@ export class PrismaPayrollRepository implements PayrollRepository {
     return result;
   }
 
-  async upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult> {
+  async upsertDraftRecords(records: readonly SavePayrollRecordData[]): Promise<BulkDraftResult[]> {
+    if (records.length === 0) { return []; }
+
     return this.runInTransaction(async (db) => {
-      const existing = await db.payrollRecord.findUnique({
-        where: {
-          employeeId_periodYear_periodMonth: {
-            employeeId: data.employeeId,
-            periodYear: data.periodYear,
-            periodMonth: data.periodMonth,
-          },
-        },
-      });
+      const { statement, proposedIds } = buildPayrollUpsert(records);
+      const written = await db.$queryRaw<Array<{
+        id: string; employeeId: string; periodYear: number; periodMonth: number;
+      }>>(statement);
+      const payrollKey = ({ employeeId, periodYear, periodMonth }: {
+        employeeId: string; periodYear: number; periodMonth: number;
+      }) => `${employeeId}:${periodYear}:${periodMonth}`;
+      const idsByKey = new Map(written.map((row) => [payrollKey(row), row.id]));
+      const ids = written.map((row) => row.id);
 
-      if (existing) {
-        if (existing.status === "FINALIZED") {
-          return { action: "already_finalized", record: mapSummary(existing) };
+      if (ids.length > 0) {
+        await db.payrollRecordComponent.deleteMany({ where: { payrollRecordId: { in: ids } } });
+        const components = records.flatMap((record) => {
+          const payrollRecordId = idsByKey.get(payrollKey(record));
+          return payrollRecordId ? record.components.map((component) => ({
+            ...component, payrollRecordId,
+          })) : [];
+        });
+        if (components.length > 0) {
+          await db.payrollRecordComponent.createMany({ data: components });
         }
-
-        await db.payrollRecordComponent.deleteMany({
-          where: { payrollRecordId: existing.id },
-        });
-
-        const updated = await db.payrollRecord.update({
-          where: { id: existing.id },
-          data: {
-            employmentPeriodId: data.employmentPeriodId,
-            salaryStructureId: data.salaryStructureId,
-            fxRateId: data.fxRateId,
-            paydayDay: data.paydayDay,
-            paydayDate: toUtcDate(data.paydayDate),
-            employeeCodeSnapshot: data.employeeCodeSnapshot,
-            employeeNameSnapshot: data.employeeNameSnapshot,
-            countrySnapshot: data.countrySnapshot,
-            departmentSnapshot: data.departmentSnapshot,
-            jobTitleSnapshot: data.jobTitleSnapshot,
-            employmentTypeSnapshot: data.employmentTypeSnapshot,
-            eligibleDays: data.eligibleDays,
-            unpaidLeaveDays: data.unpaidLeaveDays,
-            paidDays: data.paidDays,
-            calendarDaysInMonth: data.calendarDaysInMonth,
-            currencyCode: data.currencyCode,
-            appliedFxRate: data.appliedFxRate,
-            grossAmount: data.grossAmount,
-            deductionsAmount: data.deductionsAmount,
-            netAmount: data.netAmount,
-            employerContributionsAmount: data.employerContributionsAmount,
-            ctcAmount: data.ctcAmount,
-            grossUsd: data.grossUsd,
-            deductionsUsd: data.deductionsUsd,
-            netUsd: data.netUsd,
-            employerContributionsUsd: data.employerContributionsUsd,
-            ctcUsd: data.ctcUsd,
-            calculatedAt: data.calculatedAt,
-            components: {
-              create: data.components.map((component) => ({
-                componentCode: component.componentCode,
-                componentName: component.componentName,
-                category: component.category,
-                calculationType: component.calculationType,
-                percentageBasis: component.percentageBasis,
-                isProratable: component.isProratable,
-                configuredValue: component.configuredValue,
-                baseAmount: component.baseAmount,
-                calculatedAmount: component.calculatedAmount,
-                calculatedAmountUsd: component.calculatedAmountUsd,
-                sortOrder: component.sortOrder,
-              })),
-            },
-          },
-        });
-
-        return { action: "recalculated", record: mapSummary(updated) };
       }
 
-      const created = await db.payrollRecord.create({
-        data: {
+      const saved = ids.length > 0 ? await db.payrollRecord.findMany({ where: { id: { in: ids } } }) : [];
+      const summariesByKey = new Map(saved.map((row) => [payrollKey(row), mapSummary(row)]));
+      return records.map((record) => {
+        const summary = summariesByKey.get(payrollKey(record));
+        if (!summary) {
+          return {
+            action: "already_finalized",
+            employeeId: record.employeeId,
+            employeeCode: record.employeeCodeSnapshot,
+            employeeName: record.employeeNameSnapshot,
+          };
+        }
+        return { action: proposedIds.has(summary.id) ? "created" : "recalculated", record: summary };
+      });
+    });
+  }
+
+  async upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult> {
+    const [result] = await this.upsertDraftRecords([data]);
+    if (result && result.action !== "already_finalized") { return result; }
+
+    const finalized = await this.database.payrollRecord.findUniqueOrThrow({
+      where: {
+        employeeId_periodYear_periodMonth: {
           employeeId: data.employeeId,
-          employmentPeriodId: data.employmentPeriodId,
-          salaryStructureId: data.salaryStructureId,
-          fxRateId: data.fxRateId,
           periodYear: data.periodYear,
           periodMonth: data.periodMonth,
-          paydayDay: data.paydayDay,
-          paydayDate: toUtcDate(data.paydayDate),
-          status: "DRAFT",
-          employeeCodeSnapshot: data.employeeCodeSnapshot,
-          employeeNameSnapshot: data.employeeNameSnapshot,
-          countrySnapshot: data.countrySnapshot,
-          departmentSnapshot: data.departmentSnapshot,
-          jobTitleSnapshot: data.jobTitleSnapshot,
-          employmentTypeSnapshot: data.employmentTypeSnapshot,
-          eligibleDays: data.eligibleDays,
-          unpaidLeaveDays: data.unpaidLeaveDays,
-          paidDays: data.paidDays,
-          calendarDaysInMonth: data.calendarDaysInMonth,
-          currencyCode: data.currencyCode,
-          appliedFxRate: data.appliedFxRate,
-          grossAmount: data.grossAmount,
-          deductionsAmount: data.deductionsAmount,
-          netAmount: data.netAmount,
-          employerContributionsAmount: data.employerContributionsAmount,
-          ctcAmount: data.ctcAmount,
-          grossUsd: data.grossUsd,
-          deductionsUsd: data.deductionsUsd,
-          netUsd: data.netUsd,
-          employerContributionsUsd: data.employerContributionsUsd,
-          ctcUsd: data.ctcUsd,
-          calculatedAt: data.calculatedAt,
-          components: {
-            create: data.components.map((component) => ({
-              componentCode: component.componentCode,
-              componentName: component.componentName,
-              category: component.category,
-              calculationType: component.calculationType,
-              percentageBasis: component.percentageBasis,
-              isProratable: component.isProratable,
-              configuredValue: component.configuredValue,
-              baseAmount: component.baseAmount,
-              calculatedAmount: component.calculatedAmount,
-              calculatedAmountUsd: component.calculatedAmountUsd,
-              sortOrder: component.sortOrder,
-            })),
-          },
         },
-      });
-
-      return { action: "created", record: mapSummary(created) };
+      },
     });
+    return { action: "already_finalized", record: mapSummary(finalized) };
   }
 
   async list(query: ListPayrollQuery): Promise<ListPayrollResult> {

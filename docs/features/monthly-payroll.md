@@ -44,7 +44,7 @@ Implements `PD-12`, `BR-70` through `BR-74`, and `AC-06.18` through `AC-06.24` o
 
 ## Asynchronous batch generation, 2026-12-03
 
-User request: "Implement third point of Improvement regarding generate payroll in batches(async)". Implements bounded asynchronous processing within the existing request, supporting FR-06, BR-42 through BR-54, BR-66, AC-06.11/12/16/17 and the 10,000-employee maintainability/performance goals. The existing request/response schemas and completion-before-response behavior are preserved; no background worker or additional infrastructure was introduced.
+Historical implementation, superseded for persistence by bulk upsert below. User request: "Implement third point of Improvement regarding generate payroll in batches(async)". Implements bounded asynchronous processing within the existing request, supporting FR-06, BR-42 through BR-54, BR-66, AC-06.11/12/16/17 and the 10,000-employee maintainability/performance goals. The existing request/response schemas and completion-before-response behavior are preserved; no background worker or additional infrastructure was introduced.
 
 The repository accepts a `PayrollContextBatch` with a limit, optional employee IDs and an optional last employee ID. Generation loads at most 200 employee contexts per query, ordered by immutable primary-key ID, using `id > afterEmployeeId` and `take` rather than offset paging. Targeted employees without eligible employment periods remain visible to the existing skip logic. Single-employee recalculation/projection uses a limit of one. Results are sorted by employee code before returning.
 
@@ -71,6 +71,24 @@ Verification from `backend`:
 - Backend ESLint has no script/configuration and was not run. Existing PostgreSQL driver query-concurrency deprecation warnings appeared during integration tests.
 
 Changed files: payroll application service, repository contract and Prisma implementation; in-memory test repository; new payroll service and real-database batch tests; existing payroll integration test; OpenAPI endpoint description and this record. No frontend or dependency changes. The API-engineer skill's contract-preservation guidance was used with existing OpenAPI/Supertest artifacts; additional Postman setup was unnecessary. No 10,000-employee load benchmark or performance target is claimed. Human review remains pending.
+
+## Bulk payroll upsert
+
+After reviewing the proposed bulk upsert, the user asked to implement it. This changes draft persistence for FR-06, BR-51–53/66 and AC-06.11–13/16–17. The existing calculator still produces one snapshot per employee. Each cursor page of up to 200 inputs now sends the calculated drafts through one write transaction. Single-draft recalculation uses the same database write path.
+
+The repository binds the draft values as JSON for a PostgreSQL multi-row upsert. The uniqueness key is employee ID and payroll month. The conflict update checks for Draft status at write time. Returned IDs scope the component replacement, which commits with the payroll totals. Proposed IDs distinguish inserts from updates for the existing API counters. If a page fails, that page rolls back and earlier pages remain committed. The endpoint still returns after processing finishes.
+
+The service test first reproduced two individual saves for two employees. The new tests cover a single bulk repository call, retry after a later page fails, and PostgreSQL rollback of both totals and components on a duplicate component. The existing 201-employee PostgreSQL fixture also verifies recalculation and finalized snapshot preservation. A 10,000-employee timing benchmark remains outstanding.
+
+Verification from `backend`: `npm test -- --maxWorkers=4 --testTimeout=20000` passed all 116 tests with local HTTP access. `npm run test:integration` passed all 20 tests on the dedicated local `acme_salary_bulk_upsert_test` database after applying the existing migrations. The PostgreSQL driver emitted its existing concurrent query deprecation warning. Backend ESLint is unconfigured.
+
+## Redis + BullMQ worker pool & `payroll_runs` tracking, 2026-12-04
+
+Moves `POST /payroll/generate` to an asynchronous Redis/BullMQ queue and worker pool with durable run tracking in PostgreSQL (`payroll_runs` table):
+
+- **Docker & Runtime**: Added `redis:7-alpine` to [compose.yaml](../../compose.yaml), `bullmq` / `ioredis` dependencies, standalone worker entrypoint [worker.ts](../../backend/src/worker.ts), and embedded worker toggle (`EMBEDDED_PAYROLL_WORKER`) in [server.ts](../../backend/src/server.ts).
+- **Database (`payroll_runs`)**: Added `PayrollRunStatus` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`), `payroll_runs` table with partial unique index preventing concurrent active full-period runs, `completed_batch_indexes` JSONB idempotency guard, and `skipped` JSONB (`PayrollRunSkippedEntry[]`: `{ employeeId, employeeCode, employeeName, reason, detail }`).
+- **API & Frontend**: `POST /payroll/generate` returns `202 Accepted` with the queued `PayrollRun`; `GET /payroll/runs/:runId` and `GET /payroll/runs` expose live batch progress and `skipped` employee details. `PayrollPage` polls run status until completion and renders the skipped-employees breakdown.
 
 Status: `FR-06` calendar-day proration domain logic, payroll API endpoints, PostgreSQL persistence with concurrent finalization protection, OpenAPI v1.6.0 updates, and React UI (`/payroll` and `/payroll/:id`) with Playwright E2E coverage are implemented and verified locally.
 

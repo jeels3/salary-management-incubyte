@@ -115,10 +115,16 @@ test("view salary analytics end-to-end: protect, normalize mixed currencies to U
     },
   });
 
-  await page.request.post("/api/payroll/generate", {
+  const genRes = await page.request.post("/api/payroll/generate", {
     headers,
     data: { periodYear: 2026, periodMonth: 1, paydayDay: 5, employeeIds: [emp1.id, emp2.id] },
   });
+  expect(genRes.ok()).toBe(true);
+  const runId = ((await genRes.json()) as { data: { id: string } }).data.id;
+  await expect.poll(async () => {
+    const runRes = await page.request.get(`/api/payroll/runs/${runId}`, { headers });
+    return ((await runRes.json()) as { data: { status: string } }).data.status;
+  }).toBe("COMPLETED");
   await page.request.post("/api/payroll/finalize", {
     headers,
     data: { periodYear: 2026, periodMonth: 1, employeeIds: [emp1.id, emp2.id] },

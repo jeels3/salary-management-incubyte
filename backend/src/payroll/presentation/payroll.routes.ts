@@ -7,8 +7,10 @@ import {
   employeeSalarySlipParamSchema,
   generatePayrollBodySchema,
   listPayrollQuerySchema,
+  listPayrollRunsQuerySchema,
   listUnpaidLeaveQuerySchema,
   payrollIdParamSchema,
+  payrollRunIdParamSchema,
   recordUnpaidLeaveDatesBodySchema,
   unpaidLeaveEmployeeParamSchema,
   unpaidLeaveEntryParamSchema,
@@ -53,6 +55,18 @@ export function registerPayrollRoutes(app: FastifyInstance, payroll: PayrollServ
     return reply.status(200).send({ data: result });
   });
 
+  app.get("/payroll/runs", async (request, reply) => {
+    const query = listPayrollRunsQuerySchema.parse(request.query);
+    const result = await payroll.listRuns(query);
+    return reply.status(200).send({ data: result });
+  });
+
+  app.get("/payroll/runs/:runId", async (request, reply) => {
+    const { runId } = payrollRunIdParamSchema.parse(request.params);
+    const run = await payroll.getRunById(runId);
+    return reply.status(200).send({ data: run });
+  });
+
   app.get("/payroll/:id", async (request, reply) => {
     const { id } = payrollIdParamSchema.parse(request.params);
     const record = await payroll.getById(id);
@@ -73,8 +87,8 @@ export function registerPayrollRoutes(app: FastifyInstance, payroll: PayrollServ
 
   app.post("/payroll/generate", async (request, reply) => {
     const body = generatePayrollBodySchema.parse(request.body);
-    const result = await payroll.generate(body);
-    return reply.status(200).send({ data: result });
+    const run = await payroll.startGeneration(body);
+    return reply.status(202).send({ data: run });
   });
 
   app.post("/payroll/finalize", async (request, reply) => {
