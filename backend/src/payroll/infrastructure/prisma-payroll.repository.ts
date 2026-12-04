@@ -121,7 +121,7 @@ export class PrismaPayrollRepository implements PayrollRepository {
 
   private async runInTransaction<T>(fn: (db: PayrollDatabaseClient) => Promise<T>): Promise<T> {
     const execute = () => typeof this.database.$transaction === "function"
-      ? this.database.$transaction((tx) => fn(tx))
+      ? this.database.$transaction((tx) => fn(tx), { maxWait: 30_000, timeout: 60_000 })
       : fn(this.database);
     if ("$connect" in this.database) { return execute(); }
     const work = this.pendingTransactionWork.then(execute);
