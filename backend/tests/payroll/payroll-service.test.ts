@@ -373,4 +373,78 @@ describe("Queued payroll runs and worker batch orchestration", () => {
     expect(completed.totalEmployees).toBe(0);
     expect(completed.totalBatches).toBe(0);
   });
+
+  it("excludes already-finalized employees from BullMQ batches and completes with zero batches when all are finalized", async () => {
+    const repository = new InMemoryPayrollRepository();
+    const runRepository = new InMemoryPayrollRunRepository();
+    const queue = new InMemoryPayrollQueue(false);
+    const finalizedA = createPayrollContext(1);
+    const finalizedB = createPayrollContext(2);
+    const draftPending = createPayrollContext(3);
+    repository.contexts.push(finalizedA, finalizedB, draftPending);
+
+    const payroll = new PayrollService(repository, () => calculatedAt, undefined, runRepository, queue, 2);
+    await payroll.generate(generationInput);
+    await payroll.finalizeById(repository.records.find((r) => r.employeeId === finalizedA.employee.id)!.id);
+    await payroll.finalizeById(repository.records.find((r) => r.employeeId === finalizedB.employee.id)!.id);
+
+    const mixedRun = await payroll.startGeneration(generationInput);
+    await payroll.planRunBatches(mixedRun.id);
+
+    expect(queue.batchJobs).toHaveLength(1);
+    expect(queue.batchJobs[0]?.employeeIds).toEqual([draftPending.employee.id]);
+    await payroll.processBatch(queue.batchJobs[0]!);
+
+    const mixedCompleted = await payroll.getRunById(mixedRun.id);
+    expect(mixedCompleted.status).toBe("COMPLETED");
+    expect(mixedCompleted.totalEmployees).toBe(3);
+    expect(mixedCompleted.totalBatches).toBe(1);
+    expect(mixedCompleted.recalculatedCount).toBe(1);
+    expect(mixedCompleted.skippedCount).toBe(2);
+    expect(mixedCompleted.skipped.map((entry) => entry.employeeId)).toEqual([
+      finalizedA.employee.id,
+      finalizedB.employee.id,
+    ]);
+
+    await payroll.finalizeById(repository.records.find((r) => r.employeeId === draftPending.employee.id)!.id);
+    const allFinalizedRun = await payroll.startGeneration(generationInput);
+    await payroll.planRunBatches(allFinalizedRun.id);
+
+    const allFinalizedCompleted = await payroll.getRunById(allFinalizedRun.id);
+    expect(allFinalizedCompleted.status).toBe("COMPLETED");
+    expect(allFinalizedCompleted.totalEmployees).toBe(3);
+    expect(allFinalizedCompleted.totalBatches).toBe(0);
+    expect(allFinalizedCompleted.skippedCount).toBe(3);
+    expect(queue.batchJobs).toHaveLength(1);
+  });
+
+  it("preloads FX rates once during planning and uses configured batchSize without re-querying rates per batch", async () => {
+    const repository = new InMemoryPayrollRepository();
+    const runRepository = new InMemoryPayrollRunRepository();
+    const queue = new InMemoryPayrollQueue(false);
+    repository.rates.set("INR", [{ id: "rate-inr-1", effectiveDate: "2026-04-01", ratePerUsd: "80.000000" }]);
+    const contexts = Array.from({ length: 5 }, (_, index) => {
+      const ctx = createPayrollContext(index + 1);
+      ctx.salaryStructure!.currencyCode = "INR";
+      return ctx;
+    });
+    repository.contexts.push(...contexts);
+    const rateQuerySpy = vi.spyOn(repository, "findApplicableRatesByCurrency");
+
+    const payroll = new PayrollService(repository, () => calculatedAt, undefined, runRepository, queue, 2);
+    const run = await payroll.startGeneration(generationInput);
+    await payroll.planRunBatches(run.id);
+    rateQuerySpy.mockClear();
+
+    expect(queue.batchJobs.map((job) => job.employeeIds.length)).toEqual([2, 2, 1]);
+    for (const batch of queue.batchJobs) {
+      await payroll.processBatch(batch);
+    }
+
+    const completed = await payroll.getRunById(run.id);
+    expect(completed.status).toBe("COMPLETED");
+    expect(completed.createdCount).toBe(5);
+    expect(rateQuerySpy).not.toHaveBeenCalled();
+    expect(repository.records[0]?.appliedFxRate).toBe("80.000000");
+  });
 });

@@ -20,6 +20,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default("redis://127.0.0.1:6379"),
   PAYROLL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  PAYROLL_BATCH_SIZE: z.coerce.number().int().min(50).max(1000).default(400),
   EMBEDDED_PAYROLL_WORKER: z.enum(["true", "false"]).default("true"),
   HOST: z.string().trim().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -56,7 +57,7 @@ const jwtConfig = resolveJwtConfig(env);
 const database = createDatabase(env.DATABASE_URL);
 const queueRedis = createRedisConnection(env.REDIS_URL);
 const queue = new BullmqPayrollQueue(queueRedis as unknown as ConnectionOptions);
-const payroll = createPayrollService(database, { queue });
+const payroll = createPayrollService(database, { queue, batchSize: env.PAYROLL_BATCH_SIZE });
 const workerRedis = env.EMBEDDED_PAYROLL_WORKER === "true"
   ? createRedisConnection(env.REDIS_URL)
   : null;

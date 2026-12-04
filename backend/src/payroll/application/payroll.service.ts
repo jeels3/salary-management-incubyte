@@ -54,6 +54,7 @@ import type {
 } from "../domain/payroll.types.js";
 
 const PAYROLL_CONTEXT_BATCH_SIZE = 200;
+const PAYROLL_PLANNING_PAGE_SIZE = 2500;
 
 export class PayrollService {
   constructor(
@@ -62,6 +63,7 @@ export class PayrollService {
     private readonly pdfRenderer?: SalarySlipPdfRenderer,
     private readonly runRepository?: PayrollRunRepository,
     private readonly queue?: PayrollQueue,
+    private readonly batchSize: number = PAYROLL_CONTEXT_BATCH_SIZE,
   ) {}
 
   async startGeneration(input: GeneratePayrollInput): Promise<PayrollRun> {
@@ -114,25 +116,69 @@ export class PayrollService {
 
     try {
       const { periodStart, periodEnd } = getPeriodBounds(run.periodYear, run.periodMonth);
-      const batches: PayrollBatchJobPayload[] = [];
-      let totalEmployees = 0;
+      const eligibleIds: string[] = [];
       let afterEmployeeId: string | undefined;
 
       while (true) {
-        const employeeIds = await this.repository.findEligibleEmployeeIdsForPeriod(periodStart, periodEnd, {
-          limit: PAYROLL_CONTEXT_BATCH_SIZE,
+        const pageIds = await this.repository.findEligibleEmployeeIdsForPeriod(periodStart, periodEnd, {
+          limit: PAYROLL_PLANNING_PAGE_SIZE,
           ...(run.requestedEmployeeIds ? { employeeIds: run.requestedEmployeeIds } : {}),
           ...(afterEmployeeId ? { afterEmployeeId } : {}),
         });
-        if (employeeIds.length === 0) { break; }
-
-        batches.push({ runId: run.id, batchIndex: batches.length, employeeIds });
-        totalEmployees += employeeIds.length;
-        if (employeeIds.length < PAYROLL_CONTEXT_BATCH_SIZE) { break; }
-        afterEmployeeId = employeeIds[employeeIds.length - 1];
+        if (pageIds.length === 0) { break; }
+        eligibleIds.push(...pageIds);
+        if (pageIds.length < PAYROLL_PLANNING_PAGE_SIZE) { break; }
+        afterEmployeeId = pageIds[pageIds.length - 1];
       }
 
-      await this.runRepository.markRunRunning(run.id, totalEmployees, batches.length, this.now());
+      const eligibleSet = new Set(eligibleIds);
+      const finalized = this.repository.findFinalizedEmployeesForPeriod
+        ? await this.repository.findFinalizedEmployeesForPeriod(
+            run.periodYear,
+            run.periodMonth,
+            run.requestedEmployeeIds ?? undefined,
+          )
+        : [];
+      const finalizedIds = new Set<string>();
+      const initialSkipped: PayrollRunSkippedEntry[] = [];
+      const periodLabel = `${run.periodYear}-${String(run.periodMonth).padStart(2, "0")}`;
+
+      for (const item of finalized) {
+        if (!eligibleSet.has(item.employeeId) || finalizedIds.has(item.employeeId)) {
+          continue;
+        }
+        finalizedIds.add(item.employeeId);
+        initialSkipped.push({
+          employeeId: item.employeeId,
+          employeeCode: item.employeeCode,
+          employeeName: item.employeeName,
+          reason: "ALREADY_FINALIZED",
+          detail: `Payroll record for ${periodLabel} is already finalized and immutable.`,
+        });
+      }
+
+      const pendingEmployeeIds = eligibleIds.filter((id) => !finalizedIds.has(id));
+      const ratesByCurrency = pendingEmployeeIds.length > 0 && this.repository.findAllApplicableRates
+        ? Object.fromEntries(await this.repository.findAllApplicableRates(periodEnd))
+        : undefined;
+
+      const batches: PayrollBatchJobPayload[] = [];
+      for (let offset = 0; offset < pendingEmployeeIds.length; offset += this.batchSize) {
+        batches.push({
+          runId: run.id,
+          batchIndex: batches.length,
+          employeeIds: pendingEmployeeIds.slice(offset, offset + this.batchSize),
+          ...(ratesByCurrency !== undefined ? { ratesByCurrency } : {}),
+        });
+      }
+
+      await this.runRepository.markRunRunning(
+        run.id,
+        eligibleIds.length,
+        batches.length,
+        this.now(),
+        initialSkipped,
+      );
       if (batches.length === 0) {
         await this.runRepository.markRunCompleted(run.id, this.now());
         return;
@@ -163,7 +209,10 @@ export class PayrollService {
       employeeIds: payload.employeeIds,
     });
 
-    const ratesByCurrency = new Map<string, { id: string; ratePerUsd: string }>();
+    const allRatesLoaded = payload.ratesByCurrency !== undefined;
+    const ratesByCurrency = new Map<string, { id: string; ratePerUsd: string }>(
+      allRatesLoaded ? Object.entries(payload.ratesByCurrency!) : [],
+    );
     const checkedCurrencies = new Set<string>();
     const pageResult = await this.processContextsPage({
       contexts,
@@ -177,6 +226,8 @@ export class PayrollService {
       calculatedAt: this.now(),
       ratesByCurrency,
       checkedCurrencies,
+      allRatesLoaded,
+      skipRecordSummaries: true,
     });
 
     await this.runRepository.recordBatchOutcome({
@@ -292,19 +343,23 @@ export class PayrollService {
     calculatedAt: Date;
     ratesByCurrency: Map<string, { id: string; ratePerUsd: string }>;
     checkedCurrencies: Set<string>;
+    allRatesLoaded?: boolean;
+    skipRecordSummaries?: boolean;
   }): Promise<{
     createdCount: number;
     recalculatedCount: number;
     records: PayrollRecordSummary[];
     skippedDetailed: PayrollRunSkippedEntry[];
   }> {
-    const currencyCodes = Array.from(new Set(params.contexts
-      .map((context) => context.salaryStructure?.currencyCode)
-      .filter((code): code is string => typeof code === "string" && !params.checkedCurrencies.has(code))));
-    if (currencyCodes.length > 0) {
-      const rates = await this.repository.findApplicableRatesByCurrency(currencyCodes, params.periodEnd);
-      for (const code of currencyCodes) { params.checkedCurrencies.add(code); }
-      for (const [code, rate] of rates) { params.ratesByCurrency.set(code, rate); }
+    if (!params.allRatesLoaded) {
+      const currencyCodes = Array.from(new Set(params.contexts
+        .map((context) => context.salaryStructure?.currencyCode)
+        .filter((code): code is string => typeof code === "string" && !params.checkedCurrencies.has(code))));
+      if (currencyCodes.length > 0) {
+        const rates = await this.repository.findApplicableRatesByCurrency(currencyCodes, params.periodEnd);
+        for (const code of currencyCodes) { params.checkedCurrencies.add(code); }
+        for (const [code, rate] of rates) { params.ratesByCurrency.set(code, rate); }
+      }
     }
 
     const drafts: SavePayrollRecordData[] = [];
@@ -329,20 +384,37 @@ export class PayrollService {
     let createdCount = 0;
     let recalculatedCount = 0;
     const records: PayrollRecordSummary[] = [];
-    const savedDrafts = drafts.length > 0 ? await this.repository.upsertDraftRecords(drafts) : [];
-    for (const outcome of savedDrafts) {
-      if (outcome.action === "already_finalized") {
+    const finalizedDetail = `Payroll record for ${params.periodYear}-${String(params.periodMonth).padStart(2, "0")} is already finalized and immutable.`;
+
+    if (drafts.length > 0 && params.skipRecordSummaries && this.repository.upsertDraftBatch) {
+      const batchOutcome = await this.repository.upsertDraftBatch(drafts);
+      createdCount = batchOutcome.createdCount;
+      recalculatedCount = batchOutcome.recalculatedCount;
+      for (const item of batchOutcome.alreadyFinalized) {
         skippedDetailed.push({
-          employeeId: outcome.employeeId,
-          employeeCode: outcome.employeeCode,
-          employeeName: outcome.employeeName,
+          employeeId: item.employeeId,
+          employeeCode: item.employeeCode,
+          employeeName: item.employeeName,
           reason: "ALREADY_FINALIZED",
-          detail: `Payroll record for ${params.periodYear}-${String(params.periodMonth).padStart(2, "0")} is already finalized and immutable.`,
+          detail: finalizedDetail,
         });
-      } else {
-        if (outcome.action === "created") { createdCount += 1; }
-        else { recalculatedCount += 1; }
-        records.push(outcome.record);
+      }
+    } else {
+      const savedDrafts = drafts.length > 0 ? await this.repository.upsertDraftRecords(drafts) : [];
+      for (const outcome of savedDrafts) {
+        if (outcome.action === "already_finalized") {
+          skippedDetailed.push({
+            employeeId: outcome.employeeId,
+            employeeCode: outcome.employeeCode,
+            employeeName: outcome.employeeName,
+            reason: "ALREADY_FINALIZED",
+            detail: finalizedDetail,
+          });
+        } else {
+          if (outcome.action === "created") { createdCount += 1; }
+          else { recalculatedCount += 1; }
+          records.push(outcome.record);
+        }
       }
     }
 

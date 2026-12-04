@@ -97,6 +97,18 @@ export type BulkDraftResult =
   | { action: "created" | "recalculated"; record: PayrollRecordSummary }
   | { action: "already_finalized"; employeeId: string; employeeCode: string; employeeName: string };
 
+export interface BulkDraftBatchOutcome {
+  createdCount: number;
+  recalculatedCount: number;
+  alreadyFinalized: Array<{ employeeId: string; employeeCode: string; employeeName: string }>;
+}
+
+export interface FinalizedPayrollEmployee {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+}
+
 export type FinalizePayrollResult =
   | { status: "finalized"; record: PayrollRecord }
   | { status: "already_finalized"; record: PayrollRecord }
@@ -128,7 +140,16 @@ export interface PayrollRepository {
     currencyCodes: string[],
     periodEnd: string,
   ): Promise<Map<string, { id: string; ratePerUsd: string }>>;
+  findAllApplicableRates?(
+    periodEnd: string,
+  ): Promise<Map<string, { id: string; ratePerUsd: string }>>;
+  findFinalizedEmployeesForPeriod?(
+    periodYear: number,
+    periodMonth: number,
+    employeeIds?: string[],
+  ): Promise<FinalizedPayrollEmployee[]>;
   upsertDraftRecords(records: readonly SavePayrollRecordData[]): Promise<BulkDraftResult[]>;
+  upsertDraftBatch?(records: readonly SavePayrollRecordData[]): Promise<BulkDraftBatchOutcome>;
   upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult>;
   list(query: ListPayrollQuery): Promise<ListPayrollResult>;
   findById(id: string): Promise<PayrollRecord | null>;
@@ -202,8 +223,9 @@ export interface PayrollRunRepository {
     totalEmployees: number,
     totalBatches: number,
     startedAt: Date,
+    initialSkipped?: PayrollRunSkippedEntry[],
   ): Promise<PayrollRun | null>;
   markRunCompleted(runId: string, completedAt: Date): Promise<PayrollRun | null>;
   markRunFailed(runId: string, errorMessage: string, completedAt: Date): Promise<PayrollRun | null>;
-  recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<PayrollRun | null>;
+  recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<void>;
 }

@@ -6,6 +6,7 @@ export interface PayrollBatchJobPayload {
   runId: string;
   batchIndex: number;
   employeeIds: string[];
+  ratesByCurrency?: Record<string, { id: string; ratePerUsd: string }>;
 }
 
 export interface PayrollQueue {

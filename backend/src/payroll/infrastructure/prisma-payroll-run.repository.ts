@@ -106,10 +106,18 @@ export class PrismaPayrollRunRepository implements PayrollRunRepository {
     totalEmployees: number,
     totalBatches: number,
     startedAt: Date,
+    initialSkipped: PayrollRunSkippedEntry[] = [],
   ): Promise<PayrollRun | null> {
     const updated = await this.database.payrollRun.updateMany({
       where: { id: runId, status: { in: ["QUEUED", "RUNNING"] } },
-      data: { status: "RUNNING", totalEmployees, totalBatches, startedAt },
+      data: {
+        status: "RUNNING",
+        totalEmployees,
+        totalBatches,
+        skippedCount: initialSkipped.length,
+        skipped: initialSkipped as unknown as Prisma.InputJsonValue,
+        startedAt,
+      },
     });
     if (updated.count === 0) { return this.findRunById(runId); }
     return this.findRunById(runId);
@@ -131,7 +139,7 @@ export class PrismaPayrollRunRepository implements PayrollRunRepository {
     return this.findRunById(runId);
   }
 
-  async recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<PayrollRun | null> {
+  async recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<void> {
     const skippedJson = JSON.stringify(data.skipped);
     await this.database.$queryRaw`
       UPDATE payroll_runs
@@ -156,6 +164,5 @@ export class PrismaPayrollRunRepository implements PayrollRunRepository {
       WHERE id = ${data.runId}::uuid
         AND NOT (completed_batch_indexes @> jsonb_build_array(${data.batchIndex}::int))
     `;
-    return this.findRunById(data.runId);
   }
 }
