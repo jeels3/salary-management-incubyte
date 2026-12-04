@@ -10,8 +10,10 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --project tsconfig.tests.json",
     "dev": "tsx watch src/server.ts",
+    "worker:dev": "tsx watch src/worker.ts",
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
+    "worker": "node dist/worker.js",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:setup": "npm run db:migrate && npm run db:seed"
@@ -19,8 +21,10 @@
   "dependencies": {
     "@prisma/adapter-pg": "7.8.0",
     "@prisma/client": "7.8.0",
+    "bullmq": "^6.7.12",
     "dotenv": "^17.2.0",
     "fastify": "^5.7.0",
+    "ioredis": "^6.1.1",
     "jose": "^6.2.19",
     "pdfkit": "^0.21.0",
     "pg": "^8.16.0",

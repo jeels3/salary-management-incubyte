@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { PayrollService } from "../../src/payroll/application/payroll.service.js";
 import { PayrollError } from "../../src/payroll/domain/payroll.errors.js";
 import type { PayrollEligibleEmployeeContext } from "../../src/payroll/domain/payroll.repository.js";
-import { InMemoryPayrollRepository } from "../support/payroll.js";
+import {
+  InMemoryPayrollQueue,
+  InMemoryPayrollRepository,
+  InMemoryPayrollRunRepository,
+} from "../support/payroll.js";
 
 function createPayrollContext(index: number): PayrollEligibleEmployeeContext {
   const suffix = String(index).padStart(12, "0");
@@ -257,5 +261,116 @@ describe("Unpaid leave day deduction service (BR-70..BR-74, AC-06.18..AC-06.24)"
     await expect(
       payroll.deleteUnpaidLeaveEntry(employeeContext.employee.id, "2026-04-20"),
     ).rejects.toMatchObject({ code: "PAYROLL_ALREADY_FINALIZED" });
+  });
+});
+
+describe("Queued payroll runs and worker batch orchestration", () => {
+  it("enqueues a payroll run, rejects duplicate active runs, and chunks 205 employees into two batches", async () => {
+    const repository = new InMemoryPayrollRepository();
+    const runRepository = new InMemoryPayrollRunRepository();
+    const queue = new InMemoryPayrollQueue(false);
+    repository.contexts.push(...Array.from({ length: 205 }, (_, index) => createPayrollContext(index)));
+    const payroll = new PayrollService(repository, () => calculatedAt, undefined, runRepository, queue);
+
+    const queued = await payroll.startGeneration(generationInput);
+    expect(queued.status).toBe("QUEUED");
+    expect(queued.paydayDate).toBe("2026-05-05");
+    expect(queue.runJobs).toEqual([{ runId: queued.id }]);
+
+    await expect(payroll.startGeneration(generationInput)).rejects.toMatchObject({
+      code: "PAYROLL_RUN_IN_PROGRESS",
+    });
+
+    await payroll.planRunBatches(queued.id);
+    const running = await payroll.getRunById(queued.id);
+    expect(running.status).toBe("RUNNING");
+    expect(running.totalEmployees).toBe(205);
+    expect(running.totalBatches).toBe(2);
+    expect(queue.batchJobs).toHaveLength(2);
+    expect(queue.batchJobs[0]?.employeeIds).toHaveLength(200);
+    expect(queue.batchJobs[1]?.employeeIds).toHaveLength(5);
+
+    for (const batch of queue.batchJobs) {
+      await payroll.processBatch(batch);
+    }
+
+    const completed = await payroll.getRunById(queued.id);
+    expect(completed.status).toBe("COMPLETED");
+    expect(completed.completedBatches).toBe(2);
+    expect(completed.createdCount).toBe(205);
+    expect(completed.recalculatedCount).toBe(0);
+    expect(completed.skippedCount).toBe(0);
+    expect(completed.skipped).toEqual([]);
+  });
+
+  it("records detailed PayrollRunSkipped entries for pre-calculation and finalized skips without duplicating on retry", async () => {
+    const repository = new InMemoryPayrollRepository();
+    const runRepository = new InMemoryPayrollRunRepository();
+    const queue = new InMemoryPayrollQueue(true);
+    const finalizedCtx = createPayrollContext(1);
+    const noStructureCtx = createPayrollContext(2);
+    noStructureCtx.salaryStructure = null;
+    const noPeriodCtx = createPayrollContext(3);
+    noPeriodCtx.employmentPeriod = null;
+    const activeCtx = createPayrollContext(4);
+    repository.contexts.push(finalizedCtx, noStructureCtx, noPeriodCtx, activeCtx);
+
+    const payroll = new PayrollService(repository, () => calculatedAt, undefined, runRepository, queue);
+    queue.bindService(payroll);
+
+    await payroll.generate({ ...generationInput, employeeIds: [finalizedCtx.employee.id] });
+    const finalizedRecord = repository.records[0]!;
+    await payroll.finalizeById(finalizedRecord.id);
+
+    const run = await payroll.startGeneration(generationInput);
+    const completed = await payroll.getRunById(run.id);
+
+    expect(completed.status).toBe("COMPLETED");
+    expect(completed.createdCount).toBe(1);
+    expect(completed.skippedCount).toBe(3);
+    expect(completed.skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          employeeId: finalizedCtx.employee.id,
+          employeeCode: finalizedCtx.employee.employeeCode,
+          employeeName: finalizedCtx.employee.fullName,
+          reason: "ALREADY_FINALIZED",
+          detail: expect.any(String),
+        }),
+        expect.objectContaining({
+          employeeId: noStructureCtx.employee.id,
+          employeeCode: noStructureCtx.employee.employeeCode,
+          employeeName: noStructureCtx.employee.fullName,
+          reason: "NO_ACTIVE_SALARY_STRUCTURE",
+          detail: expect.any(String),
+        }),
+        expect.objectContaining({
+          employeeId: noPeriodCtx.employee.id,
+          employeeCode: noPeriodCtx.employee.employeeCode,
+          employeeName: noPeriodCtx.employee.fullName,
+          reason: "NO_ELIGIBLE_DAYS",
+          detail: expect.any(String),
+        }),
+      ]),
+    );
+
+    await payroll.processBatch(queue.batchJobs[0]!);
+    const afterRetry = await payroll.getRunById(run.id);
+    expect(afterRetry.skippedCount).toBe(3);
+    expect(afterRetry.skipped).toHaveLength(3);
+  });
+
+  it("marks a run COMPLETED immediately when zero eligible employees match", async () => {
+    const repository = new InMemoryPayrollRepository();
+    const runRepository = new InMemoryPayrollRunRepository();
+    const queue = new InMemoryPayrollQueue(true);
+    const payroll = new PayrollService(repository, () => calculatedAt, undefined, runRepository, queue);
+    queue.bindService(payroll);
+
+    const run = await payroll.startGeneration(generationInput);
+    const completed = await payroll.getRunById(run.id);
+    expect(completed.status).toBe("COMPLETED");
+    expect(completed.totalEmployees).toBe(0);
+    expect(completed.totalBatches).toBe(0);
   });
 });

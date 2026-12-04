@@ -1,4 +1,5 @@
 import "dotenv/config";
+import type { ConnectionOptions } from "bullmq";
 import { z } from "zod";
 import { createAnalyticsService } from "./analytics/analytics.js";
 import { buildApp } from "./app.js";
@@ -6,6 +7,9 @@ import { createAuthenticationServices, type JwtConfig } from "./auth/authenticat
 import { createDatabase } from "./db.js";
 import { createEmployeeService } from "./employees/employees.js";
 import { createFxService } from "./fx/fx.js";
+import { BullmqPayrollQueue } from "./payroll/infrastructure/bullmq-payroll.queue.js";
+import { createPayrollWorker } from "./payroll/infrastructure/bullmq-payroll.worker.js";
+import { createRedisConnection } from "./payroll/infrastructure/redis.js";
 import { createPayrollService } from "./payroll/payroll.js";
 import { createSalaryComponentService } from "./salary-components/salary-components.js";
 import { createSalaryStructureService } from "./salary-structures/salary-structures.js";
@@ -14,6 +18,9 @@ import { seedIfEmpty } from "./seed/seed-database.js";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().min(1).default("redis://127.0.0.1:6379"),
+  PAYROLL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  EMBEDDED_PAYROLL_WORKER: z.enum(["true", "false"]).default("true"),
   HOST: z.string().trim().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.string().optional(),
@@ -47,6 +54,25 @@ function resolveJwtConfig(env: z.infer<typeof envSchema>): JwtConfig | undefined
 const env = envSchema.parse(process.env);
 const jwtConfig = resolveJwtConfig(env);
 const database = createDatabase(env.DATABASE_URL);
+const queueRedis = createRedisConnection(env.REDIS_URL);
+const queue = new BullmqPayrollQueue(queueRedis as unknown as ConnectionOptions);
+const payroll = createPayrollService(database, { queue });
+const workerRedis = env.EMBEDDED_PAYROLL_WORKER === "true"
+  ? createRedisConnection(env.REDIS_URL)
+  : null;
+const worker = workerRedis
+  ? createPayrollWorker({
+      connection: workerRedis as unknown as ConnectionOptions,
+      payrollService: payroll,
+      concurrency: env.PAYROLL_WORKER_CONCURRENCY,
+    })
+  : null;
+if (worker) {
+  worker.on("error", (error) => {
+    console.error("Payroll worker error:", error.message);
+  });
+}
+
 const app = buildApp({
   authentication: createAuthenticationServices(database, undefined, jwtConfig),
   employees: createEmployeeService(database),
@@ -54,16 +80,22 @@ const app = buildApp({
   salaryTemplates: createSalaryTemplateService(database),
   salaryStructures: createSalaryStructureService(database),
   fx: createFxService(database),
-  payroll: createPayrollService(database),
+  payroll,
   analytics: createAnalyticsService(database),
 });
-app.addHook("onClose", async () => { await database.$disconnect(); });
+app.addHook("onClose", async () => {
+  if (worker) { await worker.close(); }
+  await queue.close();
+  if (workerRedis) { await workerRedis.quit(); }
+  await queueRedis.quit();
+  await database.$disconnect();
+});
 process.once("SIGINT", () => { void app.close(); });
 process.once("SIGTERM", () => { void app.close(); });
 
 function sanitizeStartupError(error: unknown): string {
   const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  return raw.replace(/postgres(?:ql)?:\/\/[^\s]+/gi, "[REDACTED_DATABASE_URL]");
+  return raw.replace(/(?:postgres(?:ql)?|rediss?):\/\/[^\s]+/gi, "[REDACTED_CONNECTION_URL]");
 }
 
 try {

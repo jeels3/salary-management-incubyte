@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { PayrollService } from "../../src/payroll/application/payroll.service.js";
 import type {
+  CreatePayrollRunData,
   EmployeePayrollScheduleContext,
   FinalizePayrollResult,
   PayrollContextBatch,
   PayrollEligibleEmployeeContext,
   PayrollRepository,
+  PayrollRunRepository,
+  RecordPayrollBatchOutcomeData,
   SavePayrollRecordData,
   UpsertDraftResult,
 } from "../../src/payroll/domain/payroll.repository.js";
+import type {
+  PayrollBatchJobPayload,
+  PayrollQueue,
+  PayrollRunJobPayload,
+} from "../../src/payroll/domain/payroll-queue.js";
 import {
   formatHalfDayUnits,
   parseUnpaidLeaveHalfDayUnits,
@@ -17,12 +25,16 @@ import type {
   BulkFinalizePayrollResult,
   ListPayrollQuery,
   ListPayrollResult,
+  ListPayrollRunsQuery,
+  ListPayrollRunsResult,
   ListUnpaidLeaveEntriesQuery,
   ListUnpaidLeaveEntriesResult,
   ListUnpaidLeaveQuery,
   ListUnpaidLeaveResult,
   PayrollRecord,
   PayrollRecordSummary,
+  PayrollRun,
+  PayrollRunSkippedEntry,
   UnpaidLeaveEntry,
   UnpaidLeaveRecord,
 } from "../../src/payroll/domain/payroll.types.js";
@@ -61,6 +73,20 @@ export class InMemoryPayrollRepository implements PayrollRepository {
       });
   }
 
+  async findEligibleEmployeeIdsForPeriod(
+    _periodStart: string,
+    _periodEnd: string,
+    batch: PayrollContextBatch,
+  ): Promise<string[]> {
+    return this.contexts
+      .filter((context) => !batch.employeeIds || batch.employeeIds.includes(context.employee.id))
+      .filter((context) => !batch.afterEmployeeId || context.employee.id > batch.afterEmployeeId)
+      .slice()
+      .sort((left, right) => left.employee.id.localeCompare(right.employee.id))
+      .slice(0, batch.limit)
+      .map((context) => context.employee.id);
+  }
+
   async findContextByEmployeeAndPeriod(
     employeeId: string,
     periodStart: string,
@@ -97,7 +123,12 @@ export class InMemoryPayrollRepository implements PayrollRepository {
     return Promise.all(records.map(async (record) => {
       const result = await this.upsertDraftRecord(record);
       return result.action === "already_finalized"
-        ? { action: result.action, employeeId: record.employeeId, employeeCode: record.employeeCodeSnapshot }
+        ? {
+            action: result.action,
+            employeeId: record.employeeId,
+            employeeCode: record.employeeCodeSnapshot,
+            employeeName: record.employeeNameSnapshot,
+          }
         : result;
     }));
   }
@@ -483,6 +514,163 @@ export class InMemoryPayrollRepository implements PayrollRepository {
   private toSummary(record: PayrollRecord): PayrollRecordSummary {
     const { components: _ignored, ...summary } = record;
     return summary;
+  }
+}
+
+export class InMemoryPayrollRunRepository implements PayrollRunRepository {
+  readonly runs: PayrollRun[] = [];
+  private readonly completedBatchesByRun = new Map<string, Set<number>>();
+
+  async createRun(data: CreatePayrollRunData): Promise<PayrollRun> {
+    if (
+      data.requestedEmployeeIds === null &&
+      this.runs.some(
+        (run) =>
+          run.periodYear === data.periodYear &&
+          run.periodMonth === data.periodMonth &&
+          run.requestedEmployeeIds === null &&
+          (run.status === "QUEUED" || run.status === "RUNNING"),
+      )
+    ) {
+      throw Object.assign(new Error("Active payroll run already exists for period"), { code: "P2002" });
+    }
+    const nowIso = new Date().toISOString();
+    const run: PayrollRun = {
+      id: data.id,
+      periodYear: data.periodYear,
+      periodMonth: data.periodMonth,
+      paydayDay: data.paydayDay,
+      paydayDate: data.paydayDate,
+      status: "QUEUED",
+      requestedEmployeeIds: data.requestedEmployeeIds,
+      totalEmployees: 0,
+      totalBatches: 0,
+      completedBatches: 0,
+      createdCount: 0,
+      recalculatedCount: 0,
+      skippedCount: 0,
+      skipped: [],
+      errorMessage: null,
+      startedAt: null,
+      completedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.runs.push(run);
+    this.completedBatchesByRun.set(run.id, new Set());
+    return structuredClone(run);
+  }
+
+  async findRunById(id: string): Promise<PayrollRun | null> {
+    const found = this.runs.find((run) => run.id === id);
+    return found ? structuredClone(found) : null;
+  }
+
+  async listRuns(query: ListPayrollRunsQuery): Promise<ListPayrollRunsResult> {
+    let filtered = this.runs.slice();
+    if (query.periodYear !== undefined) {
+      filtered = filtered.filter((run) => run.periodYear === query.periodYear);
+    }
+    if (query.periodMonth !== undefined) {
+      filtered = filtered.filter((run) => run.periodMonth === query.periodMonth);
+    }
+    if (query.status !== undefined) {
+      filtered = filtered.filter((run) => run.status === query.status);
+    }
+    filtered.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const start = (page - 1) * pageSize;
+    return {
+      items: filtered.slice(start, start + pageSize).map((run) => structuredClone(run)),
+      total: filtered.length,
+      page,
+      pageSize,
+    };
+  }
+
+  async markRunRunning(
+    runId: string,
+    totalEmployees: number,
+    totalBatches: number,
+    startedAt: Date,
+  ): Promise<PayrollRun | null> {
+    const run = this.runs.find((item) => item.id === runId);
+    if (!run) { return null; }
+    run.status = "RUNNING";
+    run.totalEmployees = totalEmployees;
+    run.totalBatches = totalBatches;
+    run.startedAt = startedAt.toISOString();
+    run.updatedAt = startedAt.toISOString();
+    return structuredClone(run);
+  }
+
+  async markRunCompleted(runId: string, completedAt: Date): Promise<PayrollRun | null> {
+    const run = this.runs.find((item) => item.id === runId);
+    if (!run) { return null; }
+    run.status = "COMPLETED";
+    run.completedAt = completedAt.toISOString();
+    run.updatedAt = completedAt.toISOString();
+    return structuredClone(run);
+  }
+
+  async markRunFailed(runId: string, errorMessage: string, completedAt: Date): Promise<PayrollRun | null> {
+    const run = this.runs.find((item) => item.id === runId);
+    if (!run) { return null; }
+    run.status = "FAILED";
+    run.errorMessage = errorMessage;
+    run.completedAt = completedAt.toISOString();
+    run.updatedAt = completedAt.toISOString();
+    return structuredClone(run);
+  }
+
+  async recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<PayrollRun | null> {
+    const run = this.runs.find((item) => item.id === data.runId);
+    if (!run) { return null; }
+    const seen = this.completedBatchesByRun.get(run.id) ?? new Set<number>();
+    if (!seen.has(data.batchIndex)) {
+      seen.add(data.batchIndex);
+      this.completedBatchesByRun.set(run.id, seen);
+      run.completedBatches += 1;
+      run.createdCount += data.createdCount;
+      run.recalculatedCount += data.recalculatedCount;
+      run.skippedCount += data.skipped.length;
+      run.skipped.push(...(structuredClone(data.skipped) as PayrollRunSkippedEntry[]));
+      if (run.totalBatches > 0 && run.completedBatches >= run.totalBatches) {
+        run.status = "COMPLETED";
+        run.completedAt = data.completedAt.toISOString();
+      }
+      run.updatedAt = data.completedAt.toISOString();
+    }
+    return structuredClone(run);
+  }
+}
+
+export class InMemoryPayrollQueue implements PayrollQueue {
+  readonly runJobs: PayrollRunJobPayload[] = [];
+  readonly batchJobs: PayrollBatchJobPayload[] = [];
+  private service?: PayrollService;
+
+  constructor(private readonly autoExecute = false) {}
+
+  bindService(service: PayrollService) {
+    this.service = service;
+  }
+
+  async enqueueRun(payload: PayrollRunJobPayload): Promise<void> {
+    this.runJobs.push(payload);
+    if (this.autoExecute && this.service) {
+      await this.service.planRunBatches(payload.runId);
+    }
+  }
+
+  async enqueueBatches(batches: readonly PayrollBatchJobPayload[]): Promise<void> {
+    this.batchJobs.push(...batches);
+    if (this.autoExecute && this.service) {
+      for (const batch of batches) {
+        await this.service.processBatch(batch);
+      }
+    }
   }
 }
 

@@ -3,13 +3,25 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { PayrollService } from "../../src/payroll/application/payroll.service.js";
 import { createTestAuthentication } from "../support/authentication.js";
-import { InMemoryPayrollRepository } from "../support/payroll.js";
+import {
+  InMemoryPayrollQueue,
+  InMemoryPayrollRepository,
+  InMemoryPayrollRunRepository,
+} from "../support/payroll.js";
+
+function createTestPayroll(repository: InMemoryPayrollRepository, now: () => Date) {
+  const runRepository = new InMemoryPayrollRunRepository();
+  const queue = new InMemoryPayrollQueue(true);
+  const payroll = new PayrollService(repository, now, undefined, runRepository, queue);
+  queue.bindService(payroll);
+  return payroll;
+}
 
 describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
   it("protects /payroll and supports manual draft generation, recalculation, finalization, and immutability", async () => {
     const { authentication } = createTestAuthentication();
     const repository = new InMemoryPayrollRepository();
-    const payroll = new PayrollService(repository, () => new Date("2026-05-01T10:00:00.000Z"));
+    const payroll = createTestPayroll(repository, () => new Date("2026-05-01T10:00:00.000Z"));
 
     repository.contexts.push({
       employee: {
@@ -67,25 +79,39 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 29 })
         .expect(400);
 
-      const firstRun = await request(app.server)
+      const firstRunRes = await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
-        .expect(200);
+        .expect(202);
 
+      const firstRun = await request(app.server)
+        .get(`/payroll/runs/${firstRunRes.body.data.id}`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(firstRun.body.data.status).toBe("COMPLETED");
       expect(firstRun.body.data.createdCount).toBe(1);
       expect(firstRun.body.data.paydayDate).toBe("2026-05-05");
-      expect(firstRun.body.data.records[0].eligibleDays).toBe(15);
-      expect(firstRun.body.data.records[0].grossAmount).toBe("85000.00");
-      expect(firstRun.body.data.records[0].grossUsd).toBe("1000.00");
-      expect(firstRun.body.data.records[0].status).toBe("DRAFT");
 
-      const recordId = firstRun.body.data.records[0].id as string;
+      const listAfterFirst = await request(app.server)
+        .get("/payroll?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(listAfterFirst.body.data.items[0].eligibleDays).toBe(15);
+      expect(listAfterFirst.body.data.items[0].grossAmount).toBe("85000.00");
+      expect(listAfterFirst.body.data.items[0].grossUsd).toBe("1000.00");
+      expect(listAfterFirst.body.data.items[0].status).toBe("DRAFT");
 
-      const retryRun = await request(app.server)
+      const recordId = listAfterFirst.body.data.items[0].id as string;
+
+      const retryRunRes = await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(202);
+      const retryRun = await request(app.server)
+        .get(`/payroll/runs/${retryRunRes.body.data.id}`)
+        .set("Authorization", authorization)
         .expect(200);
       expect(retryRun.body.data.createdCount).toBe(0);
       expect(retryRun.body.data.recalculatedCount).toBe(1);
@@ -113,13 +139,27 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
         .expect(409);
       expect(secondFinalize.body.error.code).toBe("PAYROLL_ALREADY_FINALIZED");
 
-      const retryAfterFinalize = await request(app.server)
+      const retryAfterFinalizeRes = await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(202);
+      const retryAfterFinalize = await request(app.server)
+        .get(`/payroll/runs/${retryAfterFinalizeRes.body.data.id}`)
+        .set("Authorization", authorization)
         .expect(200);
       expect(retryAfterFinalize.body.data.skippedCount).toBe(1);
-      expect(retryAfterFinalize.body.data.skipped[0].reason).toBe("ALREADY_FINALIZED");
+      expect(retryAfterFinalize.body.data.skipped[0]).toMatchObject({
+        employeeCode: "EMP-001",
+        employeeName: "Asha Rao",
+        reason: "ALREADY_FINALIZED",
+      });
+
+      const runsList = await request(app.server)
+        .get("/payroll/runs?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(runsList.body.data.total).toBe(3);
     } finally {
       await app.close();
     }
@@ -129,7 +169,7 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
     const { authentication } = createTestAuthentication();
     const repository = new InMemoryPayrollRepository();
     let currentNow = new Date("2026-05-01T10:00:00.000Z");
-    const payroll = new PayrollService(repository, () => currentNow);
+    const payroll = createTestPayroll(repository, () => currentNow);
     const employeeId = "11111111-1111-4111-8111-111111111111";
 
     repository.contexts.push({
@@ -221,12 +261,16 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
         calculatedAmount: "17000.00",
       });
 
-      const gen = await request(app.server)
+      await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(202);
+      const listAfterGen = await request(app.server)
+        .get("/payroll?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
         .expect(200);
-      const recordId = gen.body.data.records[0].id as string;
+      const recordId = listAfterGen.body.data.items[0].id as string;
 
       const scheduledDraft = await request(app.server)
         .get(`/employees/${employeeId}/next-salary`)
@@ -282,7 +326,7 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
   it("manages monthly unpaid leave records, deducts payroll and projections, and locks after finalization (AC-06.18..06.23)", async () => {
     const { authentication } = createTestAuthentication();
     const repository = new InMemoryPayrollRepository();
-    const payroll = new PayrollService(repository, () => new Date("2026-04-20T10:00:00.000Z"));
+    const payroll = createTestPayroll(repository, () => new Date("2026-04-20T10:00:00.000Z"));
     const employeeId = "11111111-1111-4111-8111-111111111111";
 
     repository.contexts.push({
@@ -394,19 +438,23 @@ describe("Monthly payroll and proration API (FR-06, AC-06.1..06.17)", () => {
       expect(listRes.body.data.total).toBe(1);
       expect(listRes.body.data.items[0].unpaidDays).toBe("1.5");
 
-      const gen = await request(app.server)
+      await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(202);
+      const genList = await request(app.server)
+        .get("/payroll?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
         .expect(200);
-      expect(gen.body.data.records[0]).toMatchObject({
+      expect(genList.body.data.items[0]).toMatchObject({
         eligibleDays: 30,
         unpaidLeaveDays: "1.5",
         paidDays: "28.5",
         grossAmount: "3350.00",
       });
 
-      const recordId = gen.body.data.records[0].id as string;
+      const recordId = genList.body.data.items[0].id as string;
 
       await request(app.server)
         .post(`/employees/${employeeId}/unpaid-leaves`)

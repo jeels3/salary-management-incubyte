@@ -232,6 +232,37 @@ export class PrismaPayrollRepository implements PayrollRepository {
     });
   }
 
+  async findEligibleEmployeeIdsForPeriod(
+    periodStart: string,
+    periodEnd: string,
+    batch: PayrollContextBatch,
+  ): Promise<string[]> {
+    const startUtc = toUtcDate(periodStart);
+    const endUtc = toUtcDate(periodEnd);
+
+    const employees = await this.database.employee.findMany({
+      where: {
+        id: {
+          ...(batch.employeeIds ? { in: batch.employeeIds } : {}),
+          ...(batch.afterEmployeeId ? { gt: batch.afterEmployeeId } : {}),
+        },
+        ...(!batch.employeeIds ? {
+          employmentPeriods: {
+            some: {
+              startDate: { lte: endUtc },
+              OR: [{ endDate: null }, { endDate: { gte: startUtc } }],
+            },
+          },
+        } : {}),
+      },
+      orderBy: [{ id: "asc" }],
+      take: batch.limit,
+      select: { id: true },
+    });
+
+    return employees.map((employee) => employee.id);
+  }
+
   async findContextByEmployeeAndPeriod(
     employeeId: string,
     periodStart: string,
@@ -309,6 +340,7 @@ export class PrismaPayrollRepository implements PayrollRepository {
             action: "already_finalized",
             employeeId: record.employeeId,
             employeeCode: record.employeeCodeSnapshot,
+            employeeName: record.employeeNameSnapshot,
           };
         }
         return { action: proposedIds.has(summary.id) ? "created" : "recalculated", record: summary };

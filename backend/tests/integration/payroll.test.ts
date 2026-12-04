@@ -12,6 +12,14 @@ import { createPayrollService } from "../../src/payroll/payroll.js";
 import { PrismaPayrollRepository } from "../../src/payroll/infrastructure/prisma-payroll.repository.js";
 import { createSalaryComponentService } from "../../src/salary-components/salary-components.js";
 import { createSalaryStructureService } from "../../src/salary-structures/salary-structures.js";
+import { InMemoryPayrollQueue } from "../support/payroll.js";
+
+function createQueuedPayroll(database: Parameters<typeof createPayrollService>[0]) {
+  const queue = new InMemoryPayrollQueue(true);
+  const service = createPayrollService(database, { queue });
+  queue.bindService(service);
+  return service;
+}
 
 it("pages targeted payroll contexts by immutable employee ID without omissions or duplicates", async () => {
   await withDatabaseTransaction(async (transaction) => {
@@ -60,7 +68,7 @@ it("persists monthly payroll drafts, proration, FX rates, finalization immutabil
       salaryComponents: createSalaryComponentService(transaction),
       salaryStructures: createSalaryStructureService(transaction),
       fx: createFxService(transaction),
-      payroll: createPayrollService(transaction),
+      payroll: createQueuedPayroll(transaction),
     });
     await app.ready();
     try {
@@ -188,7 +196,7 @@ it("persists monthly payroll drafts, proration, FX rates, finalization immutabil
         },
       });
 
-      const generated = await request(app.server)
+      const genRunRes = await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({
@@ -197,18 +205,33 @@ it("persists monthly payroll drafts, proration, FX rates, finalization immutabil
           paydayDay: 5,
           employeeIds: [joiner.body.data.id, fullEmp.body.data.id, futureEmp.body.data.id],
         })
-        .expect(200);
+        .expect(202);
 
+      const generated = await request(app.server)
+        .get(`/payroll/runs/${genRunRes.body.data.id}`)
+        .set("Authorization", authorization)
+        .expect(200);
+      expect(generated.body.data.status).toBe("COMPLETED");
       expect(generated.body.data.createdCount).toBe(2);
       expect(generated.body.data.skippedCount).toBe(1);
-      expect(generated.body.data.skipped[0].reason).toBe("NO_ELIGIBLE_DAYS");
+      expect(generated.body.data.skipped[0]).toMatchObject({
+        employeeId: futureEmp.body.data.id,
+        reason: "NO_ELIGIBLE_DAYS",
+      });
+      expect(generated.body.data.skipped[0].detail).toBeTruthy();
 
-      const draft = generated.body.data.records.find(
-        (record: { employeeId: string }) => record.employeeId === joiner.body.data.id,
-      );
-      const fullDraft = generated.body.data.records.find(
-        (record: { employeeId: string }) => record.employeeId === fullEmp.body.data.id,
-      );
+      const [joinerList, fullList] = await Promise.all([
+        request(app.server)
+          .get(`/payroll?periodYear=2026&periodMonth=4&employeeId=${joiner.body.data.id}`)
+          .set("Authorization", authorization)
+          .expect(200),
+        request(app.server)
+          .get(`/payroll?periodYear=2026&periodMonth=4&employeeId=${fullEmp.body.data.id}`)
+          .set("Authorization", authorization)
+          .expect(200),
+      ]);
+      const draft = joinerList.body.data.items[0];
+      const fullDraft = fullList.body.data.items[0];
       expect(draft.eligibleDays).toBe(15);
       expect(draft.calendarDaysInMonth).toBe(30);
       expect(Number(draft.grossAmount)).toBe(2400);
@@ -254,7 +277,7 @@ it("persists unpaid leave half-days, applies deduction during batch generation, 
     const app = buildApp({
       authentication: createAuthenticationServices(transaction),
       employees: createEmployeeService(transaction),
-      payroll: createPayrollService(transaction),
+      payroll: createQueuedPayroll(transaction),
     });
     await app.ready();
     try {
@@ -339,18 +362,22 @@ it("persists unpaid leave half-days, applies deduction during batch generation, 
         ["2026-04-15", "0.5"],
       ]);
 
-      const genRes = await request(app.server)
+      await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5, employeeIds: [employeeId] })
+        .expect(202);
+      const listRes = await request(app.server)
+        .get(`/payroll?periodYear=2026&periodMonth=4&employeeId=${employeeId}`)
+        .set("Authorization", authorization)
         .expect(200);
-      expect(genRes.body.data.records[0]).toMatchObject({
+      expect(listRes.body.data.items[0]).toMatchObject({
         eligibleDays: 30,
         unpaidLeaveDays: "1.5",
         paidDays: "28.5",
         grossAmount: "3350",
       });
-      const payrollId = genRes.body.data.records[0].id as string;
+      const payrollId = listRes.body.data.items[0].id as string;
 
       await request(app.server)
         .post(`/employees/${employeeId}/unpaid-leaves`)
@@ -409,12 +436,13 @@ it("keeps a single immutable finalized record when concurrent finalize requests 
   const app = buildApp({
     authentication: createAuthenticationServices(database),
     employees: createEmployeeService(database),
-    payroll: createPayrollService(database),
+    payroll: createQueuedPayroll(database),
   });
   await app.ready();
 
   let hrUserId: string | null = null;
   let employeeId: string | null = null;
+  let runId: string | null = null;
 
   try {
     const hrEmail = `hr-conc-${randomUUID()}@example.test`;
@@ -471,8 +499,13 @@ it("keeps a single immutable finalized record when concurrent finalize requests 
         paydayDay: 5,
         employeeIds: [employee.id],
       })
+      .expect(202);
+    runId = generated.body.data.id as string;
+    const listConc = await request(app.server)
+      .get(`/payroll?periodYear=2026&periodMonth=1&employeeId=${employee.id}`)
+      .set("Authorization", authorization)
       .expect(200);
-    const recordId = generated.body.data.records[0].id as string;
+    const recordId = listConc.body.data.items[0].id as string;
 
     const [first, second] = await Promise.all([
       request(app.server).post(`/payroll/${recordId}/finalize`).set("Authorization", authorization),
@@ -488,6 +521,9 @@ it("keeps a single immutable finalized record when concurrent finalize requests 
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("FINALIZED");
   } finally {
+    if (runId) {
+      await database.payrollRun.deleteMany({ where: { id: runId } });
+    }
     if (employeeId) {
       await database.payrollRecord.deleteMany({ where: { employeeId } });
       await database.salaryStructure.deleteMany({ where: { employeeId } });
@@ -512,7 +548,7 @@ it("serves finalized salary slip JSON and PDF from PostgreSQL snapshots and bloc
       salaryComponents: createSalaryComponentService(transaction),
       salaryStructures: createSalaryStructureService(transaction),
       fx: createFxService(transaction),
-      payroll: createPayrollService(transaction),
+      payroll: createQueuedPayroll(transaction),
     });
     await app.ready();
     try {
@@ -571,12 +607,16 @@ it("serves finalized salary slip JSON and PDF from PostgreSQL snapshots and bloc
         },
       });
 
-      const generated = await request(app.server)
+      await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5, employeeIds: [employeeId] })
+        .expect(202);
+      const slipListRes = await request(app.server)
+        .get(`/payroll?periodYear=2026&periodMonth=4&employeeId=${employeeId}`)
+        .set("Authorization", authorization)
         .expect(200);
-      const recordId = generated.body.data.records[0].id as string;
+      const recordId = slipListRes.body.data.items[0].id as string;
 
       await request(app.server)
         .get(`/employees/${employeeId}/salary-slips/2026/4`)

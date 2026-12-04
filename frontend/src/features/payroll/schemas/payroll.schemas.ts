@@ -131,25 +131,43 @@ export const payrollRecordResponseSchema = z.object({
   data: payrollRecordSchema,
 });
 
-export const generatePayrollResponseSchema = z.object({
-  data: z.object({
-    periodYear: z.number().int(),
-    periodMonth: z.number().int(),
-    paydayDay: z.number().int(),
-    paydayDate: z.string(),
-    createdCount: z.number().int(),
-    recalculatedCount: z.number().int(),
-    skippedCount: z.number().int(),
-    records: z.array(payrollRecordSummarySchema),
-    skipped: z.array(
-      z.object({
-        employeeId: z.string().uuid(),
-        employeeCode: z.string(),
-        reason: z.string(),
-      }),
-    ),
-  }),
+export const payrollRunStatusSchema = z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED"]);
+
+export const payrollRunSkippedEntrySchema = z.object({
+  employeeId: z.string().uuid(),
+  employeeCode: z.string(),
+  employeeName: z.string(),
+  reason: z.string(),
+  detail: z.string(),
 });
+
+export const payrollRunSchema = z.object({
+  id: z.string().uuid(),
+  periodYear: z.number().int(),
+  periodMonth: z.number().int(),
+  paydayDay: z.number().int(),
+  paydayDate: z.string(),
+  status: payrollRunStatusSchema,
+  requestedEmployeeIds: z.array(z.string().uuid()).nullable(),
+  totalEmployees: z.number().int(),
+  totalBatches: z.number().int(),
+  completedBatches: z.number().int(),
+  createdCount: z.number().int(),
+  recalculatedCount: z.number().int(),
+  skippedCount: z.number().int(),
+  skipped: z.array(payrollRunSkippedEntrySchema),
+  errorMessage: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const payrollRunResponseSchema = z.object({
+  data: payrollRunSchema,
+});
+
+export const generatePayrollResponseSchema = payrollRunResponseSchema;
 
 export const bulkFinalizeResponseSchema = z.object({
   data: z.object({
@@ -273,6 +291,8 @@ export type PayrollRecord = z.infer<typeof payrollRecordSchema>;
 export type NextSalaryComponent = z.infer<typeof nextSalaryComponentSchema>;
 export type EmployeeNextSalary = z.infer<typeof employeeNextSalarySchema>;
 export type GeneratePayrollResult = z.infer<typeof generatePayrollResponseSchema>["data"];
+export type PayrollRun = z.infer<typeof payrollRunSchema>;
+export type PayrollRunSkippedEntry = z.infer<typeof payrollRunSkippedEntrySchema>;
 export type ListPayrollResult = z.infer<typeof listPayrollResponseSchema>["data"];
 export type UnpaidLeaveRecord = z.infer<typeof unpaidLeaveRecordSchema>;
 export type ListUnpaidLeaveResult = z.infer<typeof listUnpaidLeaveResponseSchema>["data"];

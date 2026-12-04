@@ -47,7 +47,7 @@ flowchart LR
 
 1. **Substring Search (`pg_trgm`)**:
    - `employees.full_name` and `employees.employee_code` are indexed with GIN trigram indexes (`idx_employees_full_name_trgm`, `idx_employees_code_trgm`) alongside composite B-tree indexes (`[status, country, department, employmentType]`) for fast paginated directory filtering.
-2. **Paginated Payroll Generation and Bulk Writes**:
-   - `PayrollService.generate` loads up to 200 eligible employee contexts at a time using an employee ID cursor. It calculates each draft independently and sends the page's results to PostgreSQL in one write transaction. A draft-only conflict condition and component writes in the same transaction preserve finalized records and support retries after partially completed runs.
+2. **Queued Payroll Generation (Redis + BullMQ Worker Pool & Bulk Writes)**:
+   - `POST /payroll/generate` creates a durable `payroll_runs` row (`QUEUED`) and enqueues a planning job onto BullMQ (`payroll-generation`). A coordinator job chunks eligible employee IDs into 200-employee batches, and a BullMQ worker pool processes batches concurrently (`PAYROLL_WORKER_CONCURRENCY`) using the atomic `buildPayrollUpsert` PostgreSQL transaction. Each completed batch atomically updates run counters and appends `PayrollRunSkippedEntry` details into `payroll_runs.skipped` (`JSONB`).
 3. **Database-Side Analytics**:
    - `PrismaAnalyticsRepository` computes headcount, totals, averages, medians, min/max, 5-band distributions, monthly trends, and component/country/department breakdowns directly in PostgreSQL over indexed `FINALIZED` snapshots.

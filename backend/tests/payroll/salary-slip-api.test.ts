@@ -4,17 +4,26 @@ import { buildApp } from "../../src/app.js";
 import { PayrollService } from "../../src/payroll/application/payroll.service.js";
 import { PdfkitSalarySlipRenderer } from "../../src/payroll/infrastructure/pdfkit-salary-slip-renderer.js";
 import { createTestAuthentication } from "../support/authentication.js";
-import { InMemoryPayrollRepository } from "../support/payroll.js";
+import {
+  InMemoryPayrollQueue,
+  InMemoryPayrollRepository,
+  InMemoryPayrollRunRepository,
+} from "../support/payroll.js";
 
 describe("Salary slip API (FR-06, BR-53, BR-64)", () => {
   it("protects salary slip endpoints, rejects unpaid or draft months, and serves finalized JSON and PDF slips", async () => {
     const { authentication } = createTestAuthentication();
     const repository = new InMemoryPayrollRepository();
+    const runRepository = new InMemoryPayrollRunRepository();
+    const queue = new InMemoryPayrollQueue(true);
     const payroll = new PayrollService(
       repository,
       () => new Date("2026-05-06T09:30:00.000Z"),
       new PdfkitSalarySlipRenderer(),
+      runRepository,
+      queue,
     );
+    queue.bindService(payroll);
 
     const employeeId = "11111111-1111-4111-8111-111111111111";
     repository.contexts.push({
@@ -100,12 +109,16 @@ describe("Salary slip API (FR-06, BR-53, BR-64)", () => {
         .expect(404);
       expect(unpaidMonth.body.error.code).toBe("SALARY_SLIP_NOT_FOUND");
 
-      const generated = await request(app.server)
+      await request(app.server)
         .post("/payroll/generate")
         .set("Authorization", authorization)
         .send({ periodYear: 2026, periodMonth: 4, paydayDay: 5 })
+        .expect(202);
+      const listRes = await request(app.server)
+        .get("/payroll?periodYear=2026&periodMonth=4")
+        .set("Authorization", authorization)
         .expect(200);
-      const recordId = generated.body.data.records[0].id as string;
+      const recordId = listRes.body.data.items[0].id as string;
 
       const draftSlipRes = await request(app.server)
         .get(`/employees/${employeeId}/salary-slips/2026/4`)

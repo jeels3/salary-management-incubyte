@@ -82,6 +82,14 @@ The service test first reproduced two individual saves for two employees. The ne
 
 Verification from `backend`: `npm test -- --maxWorkers=4 --testTimeout=20000` passed all 116 tests with local HTTP access. `npm run test:integration` passed all 20 tests on the dedicated local `acme_salary_bulk_upsert_test` database after applying the existing migrations. The PostgreSQL driver emitted its existing concurrent query deprecation warning. Backend ESLint is unconfigured.
 
+## Redis + BullMQ worker pool & `payroll_runs` tracking, 2026-12-04
+
+Moves `POST /payroll/generate` to an asynchronous Redis/BullMQ queue and worker pool with durable run tracking in PostgreSQL (`payroll_runs` table):
+
+- **Docker & Runtime**: Added `redis:7-alpine` to [compose.yaml](../../compose.yaml), `bullmq` / `ioredis` dependencies, standalone worker entrypoint [worker.ts](../../backend/src/worker.ts), and embedded worker toggle (`EMBEDDED_PAYROLL_WORKER`) in [server.ts](../../backend/src/server.ts).
+- **Database (`payroll_runs`)**: Added `PayrollRunStatus` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`), `payroll_runs` table with partial unique index preventing concurrent active full-period runs, `completed_batch_indexes` JSONB idempotency guard, and `skipped` JSONB (`PayrollRunSkippedEntry[]`: `{ employeeId, employeeCode, employeeName, reason, detail }`).
+- **API & Frontend**: `POST /payroll/generate` returns `202 Accepted` with the queued `PayrollRun`; `GET /payroll/runs/:runId` and `GET /payroll/runs` expose live batch progress and `skipped` employee details. `PayrollPage` polls run status until completion and renders the skipped-employees breakdown.
+
 Status: `FR-06` calendar-day proration domain logic, payroll API endpoints, PostgreSQL persistence with concurrent finalization protection, OpenAPI v1.6.0 updates, and React UI (`/payroll` and `/payroll/:id`) with Playwright E2E coverage are implemented and verified locally.
 
 ## Scope and Traceability

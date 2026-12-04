@@ -1573,8 +1573,8 @@
     "/payroll/generate": {
       "post": {
         "operationId": "generateMonthlyPayroll",
-        "summary": "Manually generate or recalculate draft monthly payroll with proration",
-        "description": "Returns the generation summary after all pages are processed. Each page of eligible drafts is saved atomically. If a write fails, earlier committed pages remain saved. Retrying recalculates drafts and skips finalized records.",
+        "summary": "Queue monthly payroll generation or draft recalculation via BullMQ worker pool",
+        "description": "Creates a durable payroll_runs record, enqueues the run onto Redis/BullMQ, and returns 202 Accepted. Workers process 200-employee batches atomically and record skipped employees with reasons in payroll_runs.skipped.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1586,12 +1586,12 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Payroll generation summary",
+          "202": {
+            "description": "Payroll generation run queued",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GeneratePayrollResponse"
+                  "$ref": "#/components/schemas/PayrollRunResponse"
                 }
               }
             }
@@ -1602,9 +1602,59 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           }
+        }
+      }
+    },
+    "/payroll/runs": {
+      "get": {
+        "operationId": "listPayrollRuns",
+        "summary": "List queued, running, completed, and failed payroll generation runs",
+        "parameters": [
+          { "name": "periodYear", "in": "query", "schema": { "type": "integer", "minimum": 2000, "maximum": 2100 } },
+          { "name": "periodMonth", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 12 } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["QUEUED", "RUNNING", "COMPLETED", "FAILED"] } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated payroll runs",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PayrollRunListResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/payroll/runs/{runId}": {
+      "get": {
+        "operationId": "getPayrollRun",
+        "summary": "Get payroll generation run status, counters, and skipped employee details",
+        "parameters": [
+          { "name": "runId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Payroll run details",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PayrollRunResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
     },
@@ -4204,6 +4254,75 @@
         "type": "object"
       },
       "GeneratePayrollResponse": {
+        "type": "object"
+      },
+      "PayrollRunSkippedEntry": {
+        "type": "object",
+        "required": ["employeeId", "employeeCode", "employeeName", "reason", "detail"],
+        "properties": {
+          "employeeId": { "type": "string", "format": "uuid" },
+          "employeeCode": { "type": "string" },
+          "employeeName": { "type": "string" },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "ALREADY_FINALIZED",
+              "NO_ELIGIBLE_DAYS",
+              "NO_ACTIVE_SALARY_STRUCTURE",
+              "DEDUCTIONS_EXCEED_GROSS",
+              "INVALID_UNPAID_LEAVE_DAYS"
+            ]
+          },
+          "detail": { "type": "string" }
+        }
+      },
+      "PayrollRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "periodYear",
+          "periodMonth",
+          "paydayDay",
+          "paydayDate",
+          "status",
+          "totalEmployees",
+          "totalBatches",
+          "completedBatches",
+          "createdCount",
+          "recalculatedCount",
+          "skippedCount",
+          "skipped"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "periodYear": { "type": "integer" },
+          "periodMonth": { "type": "integer" },
+          "paydayDay": { "type": "integer" },
+          "paydayDate": { "type": "string", "format": "date" },
+          "status": { "type": "string", "enum": ["QUEUED", "RUNNING", "COMPLETED", "FAILED"] },
+          "requestedEmployeeIds": { "type": ["array", "null"], "items": { "type": "string", "format": "uuid" } },
+          "totalEmployees": { "type": "integer" },
+          "totalBatches": { "type": "integer" },
+          "completedBatches": { "type": "integer" },
+          "createdCount": { "type": "integer" },
+          "recalculatedCount": { "type": "integer" },
+          "skippedCount": { "type": "integer" },
+          "skipped": { "type": "array", "items": { "$ref": "#/components/schemas/PayrollRunSkippedEntry" } },
+          "errorMessage": { "type": ["string", "null"] },
+          "startedAt": { "type": ["string", "null"], "format": "date-time" },
+          "completedAt": { "type": ["string", "null"], "format": "date-time" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PayrollRunResponse": {
+        "type": "object",
+        "required": ["data"],
+        "properties": {
+          "data": { "$ref": "#/components/schemas/PayrollRun" }
+        }
+      },
+      "PayrollRunListResponse": {
         "type": "object"
       },
       "BulkFinalizePayrollResponse": {
