@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { PayrollService } from "../../src/payroll/application/payroll.service.js";
 import type {
+  BulkDraftBatchOutcome,
   CreatePayrollRunData,
   EmployeePayrollScheduleContext,
+  FinalizedPayrollEmployee,
   FinalizePayrollResult,
   PayrollContextBatch,
   PayrollEligibleEmployeeContext,
@@ -119,6 +121,33 @@ export class InMemoryPayrollRepository implements PayrollRepository {
     return result;
   }
 
+  async findAllApplicableRates(
+    periodEnd: string,
+  ): Promise<Map<string, { id: string; ratePerUsd: string }>> {
+    return this.findApplicableRatesByCurrency(Array.from(this.rates.keys()), periodEnd);
+  }
+
+  async findFinalizedEmployeesForPeriod(
+    periodYear: number,
+    periodMonth: number,
+    employeeIds?: string[],
+  ): Promise<FinalizedPayrollEmployee[]> {
+    const idSet = employeeIds ? new Set(employeeIds) : null;
+    return this.records
+      .filter(
+        (record) =>
+          record.periodYear === periodYear &&
+          record.periodMonth === periodMonth &&
+          record.status === "FINALIZED" &&
+          (!idSet || idSet.has(record.employeeId)),
+      )
+      .map((record) => ({
+        employeeId: record.employeeId,
+        employeeCode: record.employeeCodeSnapshot,
+        employeeName: record.employeeNameSnapshot,
+      }));
+  }
+
   async upsertDraftRecords(records: readonly SavePayrollRecordData[]) {
     return Promise.all(records.map(async (record) => {
       const result = await this.upsertDraftRecord(record);
@@ -131,6 +160,27 @@ export class InMemoryPayrollRepository implements PayrollRepository {
           }
         : result;
     }));
+  }
+
+  async upsertDraftBatch(records: readonly SavePayrollRecordData[]): Promise<BulkDraftBatchOutcome> {
+    const outcomes = await this.upsertDraftRecords(records);
+    let createdCount = 0;
+    let recalculatedCount = 0;
+    const alreadyFinalized: BulkDraftBatchOutcome["alreadyFinalized"] = [];
+    for (const outcome of outcomes) {
+      if (outcome.action === "already_finalized") {
+        alreadyFinalized.push({
+          employeeId: outcome.employeeId,
+          employeeCode: outcome.employeeCode,
+          employeeName: outcome.employeeName,
+        });
+      } else if (outcome.action === "created") {
+        createdCount += 1;
+      } else {
+        recalculatedCount += 1;
+      }
+    }
+    return { createdCount, recalculatedCount, alreadyFinalized };
   }
 
   async upsertDraftRecord(data: SavePayrollRecordData): Promise<UpsertDraftResult> {
@@ -594,12 +644,15 @@ export class InMemoryPayrollRunRepository implements PayrollRunRepository {
     totalEmployees: number,
     totalBatches: number,
     startedAt: Date,
+    initialSkipped: PayrollRunSkippedEntry[] = [],
   ): Promise<PayrollRun | null> {
     const run = this.runs.find((item) => item.id === runId);
     if (!run) { return null; }
     run.status = "RUNNING";
     run.totalEmployees = totalEmployees;
     run.totalBatches = totalBatches;
+    run.skippedCount = initialSkipped.length;
+    run.skipped = structuredClone(initialSkipped) as PayrollRunSkippedEntry[];
     run.startedAt = startedAt.toISOString();
     run.updatedAt = startedAt.toISOString();
     return structuredClone(run);
@@ -624,9 +677,9 @@ export class InMemoryPayrollRunRepository implements PayrollRunRepository {
     return structuredClone(run);
   }
 
-  async recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<PayrollRun | null> {
+  async recordBatchOutcome(data: RecordPayrollBatchOutcomeData): Promise<void> {
     const run = this.runs.find((item) => item.id === data.runId);
-    if (!run) { return null; }
+    if (!run) { return; }
     const seen = this.completedBatchesByRun.get(run.id) ?? new Set<number>();
     if (!seen.has(data.batchIndex)) {
       seen.add(data.batchIndex);
@@ -642,7 +695,6 @@ export class InMemoryPayrollRunRepository implements PayrollRunRepository {
       }
       run.updatedAt = data.completedAt.toISOString();
     }
-    return structuredClone(run);
   }
 }
 

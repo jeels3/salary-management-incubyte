@@ -6,8 +6,10 @@ import {
 } from "../domain/payroll-calendar.js";
 import { buildPayrollUpsert } from "./payroll-upsert.js";
 import type {
+  BulkDraftBatchOutcome,
   BulkDraftResult,
   EmployeePayrollScheduleContext,
+  FinalizedPayrollEmployee,
   FinalizePayrollResult,
   PayrollContextBatch,
   PayrollEligibleEmployeeContext,
@@ -274,63 +276,112 @@ export class PrismaPayrollRepository implements PayrollRepository {
     return contexts[0] ?? null;
   }
 
+  private async queryLatestRates(
+    where: Prisma.FxRateWhereInput,
+  ): Promise<Map<string, { id: string; ratePerUsd: string }>> {
+    const rates = await this.database.fxRate.findMany({
+      where,
+      orderBy: [{ currencyCode: "asc" }, { effectiveDate: "desc" }, { createdAt: "desc" }],
+      distinct: ["currencyCode"],
+    });
+
+    const result = new Map<string, { id: string; ratePerUsd: string }>();
+    for (const rate of rates) {
+      result.set(rate.currencyCode, {
+        id: rate.id,
+        ratePerUsd: rate.ratePerUsd.toString(),
+      });
+    }
+    return result;
+  }
+
   async findApplicableRatesByCurrency(
     currencyCodes: string[],
     periodEnd: string,
   ): Promise<Map<string, { id: string; ratePerUsd: string }>> {
     const nonUsdCodes = currencyCodes.filter((code) => code !== "USD");
-    const result = new Map<string, { id: string; ratePerUsd: string }>();
     if (nonUsdCodes.length === 0) {
-      return result;
+      return new Map();
     }
 
-    const endUtc = toUtcDate(periodEnd);
-    const rates = await this.database.fxRate.findMany({
-      where: {
-        currencyCode: { in: nonUsdCodes },
-        effectiveDate: { lte: endUtc },
-      },
-      orderBy: [{ currencyCode: "asc" }, { effectiveDate: "desc" }, { createdAt: "desc" }],
+    return this.queryLatestRates({
+      currencyCode: { in: nonUsdCodes },
+      effectiveDate: { lte: toUtcDate(periodEnd) },
     });
+  }
 
-    for (const rate of rates) {
-      if (!result.has(rate.currencyCode)) {
-        result.set(rate.currencyCode, {
-          id: rate.id,
-          ratePerUsd: rate.ratePerUsd.toString(),
-        });
+  async findAllApplicableRates(
+    periodEnd: string,
+  ): Promise<Map<string, { id: string; ratePerUsd: string }>> {
+    return this.queryLatestRates({
+      currencyCode: { not: "USD" },
+      effectiveDate: { lte: toUtcDate(periodEnd) },
+    });
+  }
+
+  async findFinalizedEmployeesForPeriod(
+    periodYear: number,
+    periodMonth: number,
+    employeeIds?: string[],
+  ): Promise<FinalizedPayrollEmployee[]> {
+    const rows = await this.database.payrollRecord.findMany({
+      where: {
+        periodYear,
+        periodMonth,
+        status: "FINALIZED",
+        ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
+      },
+      select: {
+        employeeId: true,
+        employeeCodeSnapshot: true,
+        employeeNameSnapshot: true,
+      },
+    });
+    return rows.map((row) => ({
+      employeeId: row.employeeId,
+      employeeCode: row.employeeCodeSnapshot,
+      employeeName: row.employeeNameSnapshot,
+    }));
+  }
+
+  private async executeDraftUpsert(
+    db: PayrollDatabaseClient,
+    records: readonly SavePayrollRecordData[],
+  ) {
+    const { statement, proposedIds } = buildPayrollUpsert(records);
+    const written = await db.$queryRaw<Array<{
+      id: string; employeeId: string; periodYear: number; periodMonth: number;
+    }>>(statement);
+    const payrollKey = ({ employeeId, periodYear, periodMonth }: {
+      employeeId: string; periodYear: number; periodMonth: number;
+    }) => `${employeeId}:${periodYear}:${periodMonth}`;
+    const idsByKey = new Map(written.map((row) => [payrollKey(row), row.id]));
+    const ids = written.map((row) => row.id);
+    const existingIds = ids.filter((id) => !proposedIds.has(id));
+
+    if (existingIds.length > 0) {
+      await db.payrollRecordComponent.deleteMany({ where: { payrollRecordId: { in: existingIds } } });
+    }
+    if (ids.length > 0) {
+      const components = records.flatMap((record) => {
+        const payrollRecordId = idsByKey.get(payrollKey(record));
+        return payrollRecordId ? record.components.map((component) => ({
+          ...component, payrollRecordId,
+        })) : [];
+      });
+      if (components.length > 0) {
+        await db.payrollRecordComponent.createMany({ data: components });
       }
     }
-    return result;
+
+    return { proposedIds, payrollKey, idsByKey, ids };
   }
 
   async upsertDraftRecords(records: readonly SavePayrollRecordData[]): Promise<BulkDraftResult[]> {
     if (records.length === 0) { return []; }
 
     return this.runInTransaction(async (db) => {
-      const { statement, proposedIds } = buildPayrollUpsert(records);
-      const written = await db.$queryRaw<Array<{
-        id: string; employeeId: string; periodYear: number; periodMonth: number;
-      }>>(statement);
-      const payrollKey = ({ employeeId, periodYear, periodMonth }: {
-        employeeId: string; periodYear: number; periodMonth: number;
-      }) => `${employeeId}:${periodYear}:${periodMonth}`;
-      const idsByKey = new Map(written.map((row) => [payrollKey(row), row.id]));
-      const ids = written.map((row) => row.id);
-
-      if (ids.length > 0) {
-        await db.payrollRecordComponent.deleteMany({ where: { payrollRecordId: { in: ids } } });
-        const components = records.flatMap((record) => {
-          const payrollRecordId = idsByKey.get(payrollKey(record));
-          return payrollRecordId ? record.components.map((component) => ({
-            ...component, payrollRecordId,
-          })) : [];
-        });
-        if (components.length > 0) {
-          await db.payrollRecordComponent.createMany({ data: components });
-        }
-      }
-
+      const { proposedIds, payrollKey, ids } = await this.executeDraftUpsert(db, records);
       const saved = ids.length > 0 ? await db.payrollRecord.findMany({ where: { id: { in: ids } } }) : [];
       const summariesByKey = new Map(saved.map((row) => [payrollKey(row), mapSummary(row)]));
       return records.map((record) => {
@@ -345,6 +396,36 @@ export class PrismaPayrollRepository implements PayrollRepository {
         }
         return { action: proposedIds.has(summary.id) ? "created" : "recalculated", record: summary };
       });
+    });
+  }
+
+  async upsertDraftBatch(records: readonly SavePayrollRecordData[]): Promise<BulkDraftBatchOutcome> {
+    if (records.length === 0) {
+      return { createdCount: 0, recalculatedCount: 0, alreadyFinalized: [] };
+    }
+
+    return this.runInTransaction(async (db) => {
+      const { proposedIds, payrollKey, idsByKey } = await this.executeDraftUpsert(db, records);
+      let createdCount = 0;
+      let recalculatedCount = 0;
+      const alreadyFinalized: BulkDraftBatchOutcome["alreadyFinalized"] = [];
+
+      for (const record of records) {
+        const id = idsByKey.get(payrollKey(record));
+        if (!id) {
+          alreadyFinalized.push({
+            employeeId: record.employeeId,
+            employeeCode: record.employeeCodeSnapshot,
+            employeeName: record.employeeNameSnapshot,
+          });
+        } else if (proposedIds.has(id)) {
+          createdCount += 1;
+        } else {
+          recalculatedCount += 1;
+        }
+      }
+
+      return { createdCount, recalculatedCount, alreadyFinalized };
     });
   }
 

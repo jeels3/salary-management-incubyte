@@ -23,6 +23,7 @@ export function createPayrollService(
   options: {
     queue?: PayrollQueue;
     runRepository?: PayrollRunRepository;
+    batchSize?: number;
   } = {},
 ): PayrollService {
   return new PayrollService(
@@ -31,5 +32,6 @@ export function createPayrollService(
     new PdfkitSalarySlipRenderer(),
     options.runRepository ?? new PrismaPayrollRunRepository(database),
     options.queue,
+    options.batchSize,
   );
 }
